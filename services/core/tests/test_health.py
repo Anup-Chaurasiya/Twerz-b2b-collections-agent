@@ -1,0 +1,40 @@
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
+
+from twerz.api import create_app
+from twerz.config import Settings
+
+
+def test_postgres() -> None:
+    with TestClient(create_app()) as client:
+        assert client.get("/health/live").json() == {"status": "live"}
+        response = client.get("/health/ready")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ready"}
+
+
+def test_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    def offline(self: Engine) -> None:
+        raise OperationalError(None, None, Exception("private detail"))
+
+    monkeypatch.setattr(Engine, "connect", offline)
+    with TestClient(create_app()) as client:
+        response = client.get("/health/ready")
+        assert response.status_code == 503
+        assert response.json() == {"status": "unavailable"}
+        assert client.get("/health/live").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [("ENV", "production"), ("INTEGRATIONS", "true"), ("RUNTIME_PASSWORD", "")],
+)
+def test_invalid_settings(
+    monkeypatch: pytest.MonkeyPatch, key: str, value: str
+) -> None:
+    monkeypatch.setenv(f"TWERZ_{key}", value)
+    with pytest.raises(ValidationError):
+        Settings()
