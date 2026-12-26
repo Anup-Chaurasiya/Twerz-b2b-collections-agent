@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import type { components } from '../schema'
+import { Books } from './Books'
+import { Today } from './Today'
 import './access.css'
 
 type Profile = components['schemas']['Profile']
@@ -11,7 +13,7 @@ async function profile(): Promise<Profile> {
   return response.json()
 }
 
-export function Access() {
+export function Access({ books = false, today = false }: { books?: boolean, today?: boolean }) {
   const session = useQuery({ queryKey: ['session'], queryFn: profile, retry: false, gcTime: 0 })
   const refresh = session.refetch
   useEffect(() => {
@@ -22,10 +24,10 @@ export function Access() {
     return () => channel.close()
   }, [refresh])
   // A shared cookie can rotate in another tab. Discard every draft and code.
-  return <AccessForm key={session.data?.csrf + '/' + session.data?.selected} session={session} />
+  return <AccessForm key={session.data?.csrf + '/' + session.data?.selected} session={session} books={books} today={today} />
 }
 
-function AccessForm({ session }: { session: UseQueryResult<Profile> }) {
+function AccessForm({ session, books, today }: { session: UseQueryResult<Profile>, books: boolean, today: boolean }) {
   const user = session.data
   const pending = useRef<{ fingerprint: string, id: string } | null>(null)
   const current = user?.choices.find(item => item.bid === user.selected)
@@ -78,6 +80,10 @@ function AccessForm({ session }: { session: UseQueryResult<Profile> }) {
     void submit(path, { ...values, business: user?.selected, request_id: pending.current.id })
   }
 
+  if ((books || today) && current && user?.csrf && !session.isError) {
+    if (today) return <Today business={current} csrf={user.csrf} />
+    return <Books business={current} csrf={user.csrf} />
+  }
   return <main className="access">
     <header><span>VasooliGuard</span>{user?.csrf && <button disabled={busy} onClick={() => void submit('logout')}>Sign out</button>}</header>
     {session.isError ? <><p role="alert">Session unavailable. Sign in again or check the connection.</p>
@@ -98,6 +104,8 @@ function AccessForm({ session }: { session: UseQueryResult<Profile> }) {
       </> : <>
         <h1>{current?.name ?? (user.choices.length ? 'Choose a business' : 'Accept an invitation')}</h1>
         {current && <p>Signed in as {current.role}</p>}
+        {current && <a className="action" href="/today">Today</a>}
+        {current && <a className="action" href="/imports">Invoice imports</a>}
         {user.choices.filter(b => b.bid !== user.selected).map(b =>
           <button className="choice" key={b.bid} disabled={busy} onClick={() => void submit('select', { business: b.bid })}>
             {b.name} · {b.role}</button>)}

@@ -1,0 +1,43 @@
+.access.today {
+  max-width: 45rem;
+  margin: 0 auto 4rem;
+  padding: 0 5vw;
+  font-variant-numeric: tabular-nums;
+}
+.today header, .today nav, .today .line, .today .tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .35rem 1rem;
+}
+.access.today header { padding: 1rem 0; margin: 0 0 1.2rem; border-bottom: 1px solid #cedbd6; }
+.today nav { font: .94rem system-ui; letter-spacing: normal; }
+.today a { display: inline-block; padding: .75rem 0; text-underline-offset: .18em; }
+.today .language { background: transparent; color: #165447; min-width: 0; text-decoration: underline; }
+.today h1 { font-size: 2rem; }
+.today h1:focus-visible { outline: none; }
+.today h1:focus-visible::after { content: ""; display: block; height: 2px; background: #147964; }
+.today article > .line:first-child { align-items: baseline; }
+.today .tools a:focus-visible { outline-offset: 4px; }
+.today .tools a:hover { text-decoration-thickness: 2px; }
+.access.today .context { margin: 0 0 1rem; }
+.today article { border-top: 1px solid #cedbd6; padding: 1.25rem 0 .85rem; }
+.today .amount { font-size: 1.45rem; font-weight: 650; letter-spacing: -.03em; }
+.today small, .today .meta { color: #465c57; font-size: .89rem; margin: .15rem 0; }
+.today small { display: block; }
+.access.today .reason { color: #843d0f; font-weight: 600; margin: .75rem 0 .25rem; }
+.today .tools { justify-content: flex-start; margin-top: 1rem; }
+.today .primary { padding: .8rem 1rem; background: #173e37; color: white; border-radius: .5rem; text-decoration: none; transition: background .15s; }
+.today .primary:hover { background: #12634f; }
+.today .primary span { margin-left: .35rem; }
+.access.today details { display: block; margin: 0; }
+.today summary { padding: .85rem 0; color: #165447; font-size: .94rem; }
+.today fieldset { min-width: 0; border: 0; background: #e7efec; margin: 0; padding: 1rem; border-radius: .5rem; }
+.access.today form { gap: .7rem; margin: 1rem 0 0; }
+.today textarea { display: block; width: 100%; min-height: 5rem; box-sizing: border-box; margin-top: .5rem; font: inherit; padding: .6rem; }
+.today .invoice { display: block; border-top: 1px solid #cedbd6; }
+.access a.action + a.action { margin-top: .6rem; }
+.today .unmatched { overflow-wrap: anywhere; border-top: 1px solid #cedbd6; }
+.today .unmatched label { display: grid; gap: .25rem; margin: .5rem 0; }
+.today .unmatched input { min-width: 0; width: 100%; box-sizing: border-box; }

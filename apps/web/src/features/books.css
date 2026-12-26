@@ -1,0 +1,74 @@
+.access.books {
+  max-width: 51rem; margin: 0 auto 4rem; padding: 0 5vw;
+  font-variant-numeric: tabular-nums; animation: enter .18s ease-out;
+}
+.books header { padding: 1.4rem 0; border-bottom: 1px solid #cbd7d3; margin-bottom: 1.6rem; }
+.books header a, .books nav { font: .94rem system-ui; letter-spacing: normal; }
+.books nav { color: #465c57; margin: 0 0 1.2rem; }
+.books nav a { display: inline-block; margin-right: .8rem; }
+.books h2 { margin: 2rem 0 1rem; }
+.books small { display: block; margin: .25rem 0 0; }
+.books .upload {
+  margin: 1.75rem 0; border: 1px dashed #71968b; background: #eef5f1;
+  padding: clamp(1rem, 4vw, 2rem); border-radius: .6rem;
+}
+.books input[type=file] { padding: .35rem; margin-top: 1.25rem; }
+.books input::file-selector-button {
+  padding: .8rem 1rem; font: inherit; margin-right: 1rem;
+  border-radius: .35rem; border: none; background: #173e37; color: white; cursor: pointer;
+}
+.books .mapping, .books .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.books .mapping { margin: 1.75rem 0; }
+.books .mapping label, .books .totals span { min-width: 0; }
+.books .totals {
+  background: #173e37; color: #e4f2ed; padding: 1.3rem; border-radius: .6rem;
+  font-size: .95rem; margin: 1.5rem 0;
+}
+.books strong { font: 600 clamp(1.3rem, 4vw, 2rem) system-ui; color: white; margin-top: .35rem; }
+.books .notice, .books [role=alert] { padding: 1rem; border-left: 3px solid #984715; background: #fff3e5; }
+.books .notice h2 { margin: 0; }
+.books .entry, .books .actions {
+  display: flex; justify-content: space-between; gap: .75rem; align-items: center;
+  padding: 1.1rem 0; border-top: 1px solid #cbd7d3;
+}
+.books .entry { text-decoration: none; font-weight: 600; }
+.books .entry span:last-child { text-align: right; }
+.books .actions { margin: 1rem 0; }
+.books .secondary { color: #173e37; background: transparent; text-decoration: underline; }
+.books .line {
+  display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: .75rem;
+  align-items: center; padding: .9rem .25rem; font-weight: 500;
+}
+.books .line span:nth-last-child(-n+2) { text-align: right; }
+.books .captions { color: #465c57; font-size: .9rem; }
+.books .flag { color: #94430e; }
+.books details { display: block; margin: 0; border-top: 1px solid #cbd7d3; }
+.books .notice details { padding-top: 1rem; margin-top: 1rem; }
+.books .line span:first-child::before { content: '›'; display: inline-block; margin-right: .5rem; transition: transform .16s; }
+.books .captions span:first-child::before { visibility: hidden; }
+.books details[open] .line span:first-child::before { transform: rotate(90deg); }
+.books .entry, .books summary { transition: background .15s; }
+.books .entry:hover, .books summary:hover { background: #e7f1ec; }
+.books .extra { padding: .2rem 1rem 1.2rem; color: #465c57; animation: enter .18s ease-out; }
+.books .extra a { display: block; margin-top: .8rem; font-weight: 600; }
+@keyframes enter { from { opacity: .5; transform: translateY(3px); } }
+@media (max-width: 36rem) {
+  .books .mapping, .books .totals { grid-template-columns: 1fr; gap: 1rem; }
+  .books .line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); font-size: .92rem; }
+  .books .line span:nth-child(even) { text-align: right; }
+  .books .line span:nth-child(3) { text-align: left; }
+  .books .line span:nth-child(3)::before { content: 'File '; color: #526561; }
+  .books .line span:nth-child(4)::before { content: 'Tracked '; color: #526561; }
+  .books .captions { display: none; }
+  .books .actions { flex-direction: column-reverse; align-items: stretch; }
+  .books .entry { font-size: .95rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .access.books, .books .extra { animation: none; }
+  .books .line span:first-child::before { transition: none; }
+}
+.books .collections fieldset { margin: 1rem 0; padding: 0; min-width: 0; border: 0; }
+.books .collections label { display: block; margin: .9rem 0; }
+.books .collections input, .books .collections select { width: 100%; min-width: 0; box-sizing: border-box; }
+.books .record { border-top: 1px solid #cbd7d3; padding: .85rem 0; overflow-wrap: anywhere; }
+.books .collections { display: block; overflow-wrap: anywhere; margin: 2rem 0; }
