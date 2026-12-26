@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import FastAPI, Response
@@ -7,14 +8,18 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from twerz.access import routes
 from twerz.adapters.database import database
+from twerz.collections import routes as collection_routes
 from twerz.config import Settings
+from twerz.imports import routes as import_routes
+from twerz.ledger import Clock
+from twerz.today import routes as today_routes
 
 
 class Health(BaseModel):
     status: Literal["live", "ready", "unavailable"]
 
 
-def create_app() -> FastAPI:
+def create_app(clock: Clock = lambda: datetime.now(UTC)) -> FastAPI:
     settings = Settings()
     engine = database(settings)
     app = FastAPI(title="VasooliGuard")
@@ -35,4 +40,7 @@ def create_app() -> FastAPI:
         return Health(status="unavailable")
 
     routes(app, engine, settings)
+    import_routes(app, engine, clock)
+    collection_routes(app, engine, clock)
+    today_routes(app, engine, clock)
     return app
