@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
@@ -15,17 +14,8 @@ from sqlalchemy.exc import IntegrityError, ProgrammingError
 from twerz.access import COOKIE, allowed, context
 from twerz.adapters.database import database
 from twerz.api import create_app
-from twerz.config import Admin, Settings
+from twerz.config import Settings
 from twerz.identity import claims, digest, token
-
-
-@pytest.fixture
-def admin(isolated_db: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
-    monkeypatch.setenv("TWERZ_LOCAL_IDENTITY", "true")
-    monkeypatch.setenv("TWERZ_ORIGIN", "https://testserver")
-    db = database(Admin())
-    yield db
-    db.dispose()
 
 
 def first(db: Engine, expired: bool = False) -> str:

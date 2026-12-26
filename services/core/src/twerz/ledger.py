@@ -130,7 +130,50 @@ class Ledger:
             (p for p in reversed(self._rows(Promise)) if p.invoice == invoice), None
         )
 
-    def _remaining(self, p: Promise, cutoff: date | None) -> int:
+    def automatic_credits(
+        self, cutoff: date | None = None
+    ) -> dict[str, tuple[str, int]]:
+        """Allocate eligible cash by value date within the promise active at posting.
+
+        This projection is for the automatic journal only. Explicit Fulfilment
+        events remain a separate, manually allocated ledger mode.
+        """
+        active: dict[str, Promise] = {}
+        receipts: dict[ReceiptKey, VerifiedReceipt] = {}
+        candidates: list[tuple[date, str, Promise, int]] = []
+        for event in self.events:
+            if isinstance(event, Promise):
+                active[event.invoice] = event
+            elif isinstance(event, VerifiedReceipt):
+                receipts[event.key] = event
+            elif isinstance(event, Allocation) and event.invoice in active:
+                p = active[event.invoice]
+                r = receipts[event.receipt]
+                if (cutoff and r.value_date > cutoff) or self._reversed(r.key, cutoff):
+                    continue
+                if self._after_promise(r, p):
+                    candidates.append(
+                        (r.value_date, event.source, p, event.amount.value)
+                    )
+        left: dict[str, int] = {}
+        credits = {}
+        for _, source, p, value in sorted(candidates, key=lambda row: row[:2]):
+            available = left.get(p.source, p.amount.value)
+            paid = min(available, value)
+            if paid:
+                credits[source] = (p.source, paid)
+                left[p.source] = available - paid
+        return credits
+
+    def _after_promise(self, r: VerifiedReceipt, p: Promise) -> bool:
+        made = business_day(p.made)
+        stamp = self._bank_time(r)
+        return r.value_date > made or (
+            r.value_date == made and stamp is not None and stamp > p.made
+        )
+
+    def remaining_at(self, promise: str, cutoff: date | None) -> int:
+        p = self._get(Promise, promise)
         total = p.amount.value
         for f in self._rows(Fulfilment):
             if f.promise != p.source:
@@ -146,13 +189,13 @@ class Ledger:
         return total
 
     def shortfall(self, promise: str) -> int:
-        return self._remaining(self._get(Promise, promise), None)
+        return self.remaining_at(promise, None)
 
     def missed(self, promise: str, clock: Clock) -> int | None:
         p = self._get(Promise, promise)
         if business_day(clock()) <= p.due:
             return None
-        return self._remaining(p, p.due)
+        return self.remaining_at(promise, p.due)
 
     def review(self, invoice: str, state: Review, clock: Clock) -> Action:
         return self.decisions(invoice, state, clock)[0][1]
@@ -293,13 +336,7 @@ class Ledger:
         require(p == self._latest(a.invoice), "inactive_or_wrong_promise")
         require(not self._reversed(r.key), "reversed_receipt")
         require(self.events.index(r) > self.events.index(p), "prior_receipt")
-        made = business_day(p.made)
-        bank_time = self._bank_time(r)
-        require(
-            r.value_date > made
-            or (r.value_date == made and bank_time is not None and bank_time > p.made),
-            "payment_order_unproven",
-        )
+        require(self._after_promise(r, p), "payment_order_unproven")
         used = sum(
             item.amount.value
             for item in self._rows(Fulfilment)

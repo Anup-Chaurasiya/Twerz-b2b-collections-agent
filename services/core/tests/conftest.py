@@ -1,14 +1,37 @@
 """Run data-changing checks only in a freshly created local database."""
 
 from collections.abc import Iterator
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import Engine, create_engine
 
 from twerz.adapters.database import database
 from twerz.config import Admin
+
+
+@pytest.fixture
+def admin(isolated_db: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
+    monkeypatch.setenv("TWERZ_LOCAL_IDENTITY", "true")
+    monkeypatch.setenv("TWERZ_ORIGIN", "https://testserver")
+    # Each TestClient creates runtime and identity pools. Release all of them
+    # at test teardown, even when FastAPI reference cycles survive the test.
+    engines: list[Engine] = []
+
+    def tracked_engine(*args: Any, **kwargs: Any) -> Engine:
+        engine = create_engine(*args, **kwargs)
+        engines.append(engine)
+        return engine
+
+    monkeypatch.setattr("twerz.adapters.database.create_engine", tracked_engine)
+    try:
+        yield database(Admin())
+    finally:
+        for engine in engines:
+            engine.dispose()
 
 
 @pytest.fixture(scope="session")

@@ -36,7 +36,14 @@ function Status() {
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient()}>
     <BrowserRouter>
-      <Routes><Route path="/" element={<Access />} /><Route path="/status" element={<Status />} /></Routes>
+      <Routes>
+        <Route path="/" element={<Access />} />
+        <Route path="/today" element={<Access today />} />
+        <Route path="/buyers/:buyer" element={<Access today />} />
+        <Route path="/imports/:batch?" element={<Access books />} />
+        <Route path="/invoices/:invoice" element={<Access books />} />
+        <Route path="/status" element={<Status />} />
+      </Routes>
     </BrowserRouter>
   </QueryClientProvider>,
 )
