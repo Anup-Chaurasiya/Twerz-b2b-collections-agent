@@ -1,0 +1,21 @@
+.access { max-width: 29rem; overflow-wrap: anywhere; }
+.access header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4rem; }
+.access header span::before { content: '✓'; background: #173e37; color: white; padding: .1em .38em; margin-right: .5em; border-radius: 45% 45% 65% 65%; }
+.access header button { background: transparent; color: #173e37; text-decoration: underline; }
+.access p { line-height: 1.55; color: #465c57; }
+.access h2 { margin: 0; font-size: 1.25rem; }
+.access form, .access details { margin: 2rem 0; display: grid; gap: 1.25rem; }
+.access summary { font-weight: 600; cursor: pointer; }
+.access label { font-weight: 550; }
+.access input:not([type=checkbox]), .access select {
+  display: block; width: 100%; margin-top: .45rem; box-sizing: border-box;
+  font: 400 1rem system-ui; padding: .8rem; color: inherit; background: white;
+  border: 1px solid #79918a; border-radius: .4rem;
+}
+.access :focus-visible { outline: 3px solid #147964; outline-offset: 3px; }
+.access a { color: #165447; }
+.access .action { display: block; padding: .85rem; border-radius: .5rem; background: #173e37; color: white; text-align: center; }
+.access .choice { width: 100%; margin-top: .75rem; }
+.access strong { display: block; margin-top: .5rem; font-family: monospace; user-select: all; }
+.access [role=alert] { color: #952d1e; }
+.access footer { margin-top: 3rem; }
