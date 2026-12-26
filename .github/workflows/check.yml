@@ -1,0 +1,22 @@
+name: Local stack checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26.13.0'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.17'
+      - run: cp .env.example .env
+      - run: docker compose --env-file .env -f infra/compose.yaml up -d --wait db
+      - run: docker compose --env-file .env -f infra/compose.yaml run --build --rm migrate
+      - run: uv run --no-project --python 3.12.16 scripts/verify.py
