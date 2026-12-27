@@ -35,6 +35,8 @@ backups/
 !/Twerz-Start/fixtures/invoices.csv
 !/Twerz-Start/fixtures/bank.csv
 !/Twerz-Start/fixtures/replies.jsonl
+!/services/core/tests/fixtures/replies-heldout.jsonl
+!/services/core/tests/fixtures/replies.jsonl
 
 # Generated artifacts
 .venv/

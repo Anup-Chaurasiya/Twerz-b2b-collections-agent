@@ -51,6 +51,13 @@ def test_challan_hold_release(
             raise OSError
         return verdict == "clean" and data == png()
 
+    from twerz.intelligence import Fake, Scan
+
+    sample = "Invoice 12345\nAmount 500"
+    monkeypatch.setattr(
+        "twerz.review.recognize",
+        lambda data: Scan(source=sample, document=Fake().extract_document(sample)),
+    )
     monkeypatch.setattr(
         test_access, "create_app", lambda: create_app(lambda: now, test_scanner=scan)
     )
@@ -167,7 +174,32 @@ def test_challan_hold_release(
                 is None
             )
     assert op.post(URL + "/read", json=ticket).content == png()
+    assert foreign.post(URL + "/ocr", json=ticket).status_code == 404
+    scan_result = op.post(URL + "/ocr", json=ticket)
+    assert scan_result.status_code == 200
+    assert scan_result.json()["document"]["fields"][1]["source"]["quote"] == "500"
+    preview.update(scan_id=ticket["key"], corrections={"amount": "550"})
+    assert op.post(URL, json={**preview, "scan_id": str(uuid4())}).status_code == 410
+    assert op.post(URL, json=preview).status_code == 200
+    assert (
+        op.post(URL, json={**preview, "corrections": {"amount": "501"}}).status_code
+        == 409
+    )
+    audit_path = URL + "/scan-history"
+    assert foreign.post(audit_path, json=ticket).status_code == 410
+    assert viewer.post(audit_path, json=ticket).status_code == 403
+    saved = owner.post(audit_path, json=owner.post(path).json()).json()
+    assert saved == [
+        {
+            "preview": preview["request_id"],
+            "original": scan_result.json(),
+            "scan_id": ticket["key"],
+            "corrections": {"amount": "550"},
+        }
+    ]
+    assert "Invoice 12345" not in str(detail())
     now += timedelta(minutes=2)
+    assert op.post(audit_path, json=ticket).status_code == 410
     assert op.post(URL + "/read", json=ticket).status_code == 410
     assert op.post(URL, json=preview).status_code == 200
     ack = command(
@@ -266,10 +298,35 @@ def test_challan_hold_release(
         assert race(receipt, release) == [200, 409]
         assert detail()["issue_hold"]
     assert detail()["current"]["principal"] == "2000000"
+
+    def mail(action: str, **kw: Any) -> dict[str, Any]:
+        state = owner.post("/api/v1/mail/thread/" + inv).json()
+        response = owner.post(
+            "/api/v1/mail",
+            json={**command(action), "revision": state["revision"], **kw},
+        )
+        assert response.status_code == 200, response.text
+        result: dict[str, Any] = response.json()
+        return result
+
+    # A new buyer dispute invalidates the previously checked attachment.
+    mail("policy", enabled=True)
+    address = "proof@example.test"
+    mail("grant", address=address)
+    mail("grant", address=address, purpose="documents")
+    if release_first:
+        draft = mail("preview", address=address, proof=doc)
+        approved = mail("approve", target=draft["id"], fingerprint=draft["fingerprint"])
+        assert approved["action"] == "approved", approved
+    else:
+        assert not owner.post("/api/v1/mail/thread/" + inv).json()["proofs"]
     other = command(
         "open", reason="Quality dispute", scope="buyer", invoice=rows[1]["invoice"]
     )
     assert op.post(URL, json=other).status_code == 200
+    if release_first:
+        blocked = owner.post("/api/v1/mail/dispatch/" + approved["submission"]).json()
+        assert "stale proof" in blocked["reasons"]
     if not release_first:
         release["version"] = detail()["version"]
     assert race(release, release) == [200, 200]
@@ -340,7 +397,7 @@ def test_challan_hold_release(
                 ),
                 {"bid": bid},
             )
-            == 1
+            == 3  # proof, OCR and private review history
         )
 
 
