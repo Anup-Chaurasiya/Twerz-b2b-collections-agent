@@ -5,7 +5,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
         with:
@@ -20,3 +20,27 @@ jobs:
       - run: docker compose --env-file .env -f infra/compose.yaml up -d --wait db
       - run: docker compose --env-file .env -f infra/compose.yaml run --build --rm migrate
       - run: uv run --no-project --python 3.12.16 scripts/verify.py
+      - run: uv run --directory services/core --locked --with playwright==1.56.0 pytest -q tests/browser_imports.py
+      - name: Restore and populated upgrades
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-18
+          PATH="/usr/lib/postgresql/18/bin:$PATH" uv run --directory services/core --locked pytest -q tests/recovery_worker.py
+      - run: docker build -t twerz-web:rc apps/web
+      - run: docker build -t twerz-core:rc services/core
+      - run: uv run --directory services/core --locked pytest -q tests/mixed_load.py
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: fs
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          hide-progress: true
+          format: table
