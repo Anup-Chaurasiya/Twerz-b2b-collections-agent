@@ -10,11 +10,12 @@ from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_serializer
+from pydantic_core import to_json
 from sqlalchemy import Connection, Engine, RowMapping, text
 
 from twerz import book_store as store
 from twerz import issues
-from twerz.access import session
+from twerz.access import COOKIE
 from twerz.collections import Journal, Unmatched, unmatched
 from twerz.identity import digest
 from twerz.ledger import Clock
@@ -47,6 +48,10 @@ class Task(BaseModel):
     invoice: UUID
 
 
+def fresh(as_of: date, day: date) -> bool:
+    return (day - as_of).days in (0, 1)
+
+
 def decide(
     bill: BillView,
     day: date,
@@ -58,7 +63,6 @@ def decide(
     def task(rank: int, action: str, why: str) -> Task:
         return Task(priority=rank, action=action, reason=why, invoice=bill.id)
 
-    age = (day - bill.as_of).days
     if bill.conflict:
         return task(0, "reconcile", "Import differs or bill is missing")
     if hold:
@@ -69,7 +73,7 @@ def decide(
         return task(2, "verify", "Payment claim needs bank verification")
     if not int(bill.principal):
         return task(10, "closed", "No outstanding balance")
-    if age not in (0, 1):
+    if not fresh(bill.as_of, day):
         return task(3, "refresh", "Books need refreshing")
     if snoozed:
         return task(8, "paused", "Snoozed until tomorrow")
@@ -172,10 +176,157 @@ BILLS = """
 """
 
 
+POSITIONS = """
+select invoice::text,buyer::text,name,company,bill,due,checked,as_of,conflict,
+ (principal-paid)::text,promise_due,greatest(promised-paid,0)::text,valid
+from today_positions where bid=:bid order by invoice
+"""
+
+
+def projected(c: Connection, bid: UUID, day: date) -> bytes | None:
+    from twerz.telemetry import emit
+
+    params = {"bid": bid}
+    start = monotonic()
+    meta = c.execute(
+        text(f"""
+       select ({store.REVISION}) as revision, language,
+       (select count(*) from invoices where bid=:bid) as expected,
+       (select json_agg(json_build_object('id',uid,'label',initcap(role)||' · '||left(uid::text,8)) order by role,uid)
+        from memberships where bid=:bid and active and role in ('owner','operator')) as team
+       from businesses where bid=:bid
+       and not exists(select from buyer_activity where bid=:bid)
+       and not exists(select from issue_events where bid=:bid)
+       and not exists(select from unmatched_credits where bid=:bid)
+       and not exists(select from bank_holds(:bid))
+    """),
+        params,
+    ).first()
+    if meta is None:
+        return None
+    rev, language, expected, members = meta
+    middle = monotonic()
+    rows = c.execute(text(POSITIONS), params)
+    if rows.rowcount != expected:
+        return None
+    loaded = monotonic()
+    encoded: list[tuple[tuple[int, int, date, str], bytes]] = []
+    seen: set[str] = set()
+    stale = 0
+    decisions: dict[tuple[date, date, bool, bool, date | None, bool], Task] = {}
+    suffix = f"/{day}/{rev}/None"
+    for (
+        i,
+        key,
+        name,
+        company,
+        label,
+        due,
+        checked,
+        as_of,
+        conflict,
+        amount,
+        promise,
+        short,
+        valid,
+    ) in rows:
+        if not valid or key in seen or not checked or not as_of:
+            return None
+        seen.add(key)
+        # Only these facts affect decide() for a single unheld invoice.
+        # Never reuse the invoice identity from a previous decision.
+        state = (due, as_of, conflict, amount == "0", promise, short != "0")
+        task = decisions.get(state)
+        if task is None:
+            task = decide(
+                BillView(
+                    id=i,
+                    bill=label,
+                    due=due,
+                    checked=checked,
+                    as_of=as_of,
+                    conflict=conflict,
+                    principal=amount,
+                    promise_due=promise,
+                    shortfall=int(short),
+                ),
+                day,
+            )
+            decisions[state] = task
+        stale += not fresh(as_of, day)
+        body = to_json(
+            {
+                "id": key,
+                "name": name,
+                "company": company,
+                "amount": amount,
+                "version": digest(key + suffix),
+                "bills": [
+                    {
+                        "id": i,
+                        "bill": label,
+                        "due": due,
+                        "checked": checked,
+                        "as_of": as_of,
+                        "conflict": conflict,
+                        "principal": amount,
+                        "promise_due": promise,
+                        "shortfall": short,
+                        "claim": False,
+                        "dispute": False,
+                    }
+                ],
+                "history": [],
+                "task": {
+                    "priority": task.priority,
+                    "action": task.action,
+                    "reason": task.reason,
+                    "invoice": i,
+                },
+                "assignee": None,
+                "snoozed": False,
+            }
+        )
+        encoded.append(((task.priority, -int(amount), due, name), body))
+    encoded.sort(key=lambda pair: pair[0])
+    emit(
+        "today",
+        journal_ms=round((loaded - start) * 1000),
+        ranking_ms=round((monotonic() - loaded) * 1000),
+        stale=stale,
+        meta_ms=round((middle - start) * 1000),
+    )
+    header = (
+        Queue(
+            revision=rev,
+            unmatched=[],
+            business=bid,
+            day=day,
+            language=language,
+            buyers=[],
+            team=members or [],
+        )
+        .model_dump_json(exclude={"buyers"})
+        .encode()
+    )
+    return header[:-1] + b',"buyers":[' + b",".join(item for _, item in encoded) + b"]}"
+
+
 def queue(c: Connection, bid: UUID, day: date) -> Queue:
     params = {"bid": bid}
     rev = store.revision(c, bid)
-    buyers = ranked_buyers(c, bid, day, Journal.load(c, bid), rev)
+    from twerz.telemetry import emit
+
+    start = monotonic()
+    journal = Journal.load(c, bid)
+    loaded = monotonic()
+    buyers = ranked_buyers(c, bid, day, journal, rev)
+    emit(
+        "today",
+        journal_ms=round((loaded - start) * 1000),
+        ranking_ms=round((monotonic() - loaded) * 1000),
+        stale=sum(not fresh(b.as_of, day) for buyer in buyers for b in buyer.bills),
+    )
     return Queue(
         revision=rev,
         unmatched=unmatched(c, bid),
@@ -239,6 +390,10 @@ def rank(
             row = journal.rows[case.first.invoice]
             held_buyers.add((row.company, row.buyer))
     claims = {e.invoice for e in journal.pending.values() if e.action != "hold"}
+    for event in journal.pending.values():
+        if event.action == "uncertain":
+            row = journal.rows[event.invoice]
+            held_buyers.add((row.company, row.buyer))
     holds = {e.invoice for e in journal.pending.values() if e.action == "hold"}
     for r in rows:
         opening = journal.rows[r["invoice"]]
@@ -359,38 +514,50 @@ def routes(
     app: FastAPI, engine: Engine, clock: Clock = lambda: datetime.now(UTC)
 ) -> None:
     cache = TodayCache()
+    snapshot = engine.execution_options(isolation_level="REPEATABLE READ")
 
     def read_key(c: Connection, request: Request) -> CacheKey:
-        profile = session(c, request, False)
-        bid = profile.selected
-        if not bid:
+        raw = request.cookies.get(COOKIE, "")
+        row = c.execute(
+            text("select * from today_access(:sid,:issuer)"),
+            {"sid": digest(raw), "issuer": request.app.state.issuer},
+        ).first()
+        if not raw or row is None:
+            raise HTTPException(401, "Sign in again")
+        if not row.epoch or not row.membership:
             raise HTTPException(403, "Access denied")
-        role = next(b.role for b in profile.choices if b.bid == bid)
-        epoch = c.scalar(text("select today_version(:bid)"), {"bid": bid})
-        if not epoch:
-            raise HTTPException(403, "Access denied")
-        return bid, role, business_day(clock()), epoch
+        return row.business, row.membership, business_day(clock()), row.epoch
 
     @app.get("/api/v1/today", response_model=Queue)
     def read(request: Request) -> Response:
-        with engine.begin() as c:
-            key = read_key(c, request)
-            body = cache.get(key)
-        if body is None:
-            # Coalesce concurrent cold reads without reserving pool connections.
-            with cache.fills[hash(key[0]) % len(cache.fills)]:
-                with engine.begin() as c:
-                    c.execute(text("set transaction isolation level repeatable read"))
+        # Start the fill on the first authorized snapshot. Waiters release
+        # their connections and independently reauthorize after publication.
+        while True:
+            acquired = False
+            try:
+                with snapshot.begin() as c:
                     key = read_key(c, request)
                     body = cache.get(key)
-                    if body is None:
-                        body = queue(c, key[0], key[2]).model_dump_json().encode()
-                # Recheck access and freshness after a potentially expensive rebuild.
-                with engine.begin() as c:
-                    if read_key(c, request) != key:
-                        raise HTTPException(409, "Books changed. Refresh Today.")
-                cache.put(key, body)
-        return Response(body, media_type="application/json")
+                    if body is not None:
+                        return Response(body, media_type="application/json")
+                    fill = cache.fills[hash(key[0]) % len(cache.fills)]
+                    acquired = fill.acquire(blocking=False)
+                    if acquired:
+                        body = projected(c, key[0], key[2])
+                        if body is None:
+                            body = queue(c, key[0], key[2]).model_dump_json().encode()
+                if acquired:
+                    with engine.begin() as c:
+                        if read_key(c, request) != key:
+                            raise HTTPException(409, "Books changed. Refresh Today.")
+                    assert body is not None
+                    cache.put(key, body)
+                    return Response(body, media_type="application/json")
+            finally:
+                if acquired:
+                    fill.release()
+            with fill:
+                pass
 
     @app.post("/api/v1/today")
     def change(request: Request, body: Change) -> Change:

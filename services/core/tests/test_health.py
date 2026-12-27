@@ -8,6 +8,14 @@ from twerz.api import create_app
 from twerz.config import Settings
 
 
+def test_safe_log(capsys: pytest.CaptureFixture[str]) -> None:
+    with TestClient(create_app()) as client:
+        client.get("/unknown-secret?token=private-value")
+    log = capsys.readouterr().out
+    assert '"trace"' in log and '"status": 404' in log
+    assert "unknown-secret" not in log and "private-value" not in log
+
+
 def test_postgres() -> None:
     with TestClient(create_app()) as client:
         assert client.get("/health/live").json() == {"status": "live"}

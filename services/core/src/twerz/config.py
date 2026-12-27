@@ -13,15 +13,37 @@ class DatabaseSettings(BaseSettings):
     )
     env: Literal["local", "test", "production", "staging"]
     db_name: str = Field(
-        default="twerz_local", pattern=r"^(twerz_local|twerz_test_[0-9a-f]{32})$"
+        default="twerz_local",
+        pattern=r"^(twerz_local|twerz_staging|twerz_production|twerz_test_[0-9a-f]{32})$",
     )
     db_host: Literal["127.0.0.1", "db"] = "127.0.0.1"
     integrations: bool = False
 
     @model_validator(mode="after")
     def no_integrations(self) -> Self:
+        if self.env in ("local", "test") and self.db_name in (
+            "twerz_staging",
+            "twerz_production",
+        ):
+            raise ValueError("Local environment only")
         if self.integrations:
             raise ValueError("Integrations disabled")
+        return self
+
+
+class MigrationSettings(DatabaseSettings):
+    db_password: SecretStr = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_migration(self) -> Self:
+        password = self.db_password.get_secret_value()
+        if not password.strip() or (
+            self.env in ("staging", "production")
+            and (
+                password.startswith("synthetic-") or self.db_name != "twerz_" + self.env
+            )
+        ):
+            raise ValueError("Migration credentials required")
         return self
 
 
@@ -32,7 +54,10 @@ class WorkerSettings(DatabaseSettings):
     def validate_worker(self) -> Self:
         password = self.worker_password.get_secret_value()
         if not password.strip() or (
-            self.env not in ("local", "test") and password == "synthetic-worker-only"
+            self.env not in ("local", "test")
+            and (
+                password.startswith("synthetic-") or self.db_name != "twerz_" + self.env
+            )
         ):
             raise ValueError("Worker credentials required")
         return self
@@ -53,9 +78,18 @@ class Settings(DatabaseSettings):
         if deployed and self.local_identity:
             raise ValueError("Local identity forbidden")
         if deployed and (
-            not self.issuer
+            self.db_name != "twerz_" + self.env
+            or not self.issuer
             or not self.origin.startswith("https://")
-            or self.runtime_password.get_secret_value() == "synthetic-runtime-only"
+            or any(
+                secret.get_secret_value().startswith("synthetic-")
+                for secret in (
+                    self.runtime_password,
+                    self.identity_password,
+                    self.client_secret,
+                )
+            )
+            or self.client_secret in (self.runtime_password, self.identity_password)
         ):
             raise ValueError("Managed identity and runtime credentials required")
         if (
@@ -88,7 +122,32 @@ class Admin(Settings):
     @model_validator(mode="after")
     def separate_credentials(self) -> Self:
         if (
-            not self.worker_password.get_secret_value().strip()
+            len(
+                {
+                    p.get_secret_value()
+                    for p in (
+                        self.db_password,
+                        self.worker_password,
+                        self.identity_password,
+                        self.runtime_password,
+                    )
+                }
+            )
+            != 4
+            or (
+                self.env in ("staging", "production")
+                and any(
+                    p.get_secret_value().startswith("synthetic-")
+                    for p in (
+                        self.db_password,
+                        self.worker_password,
+                        self.identity_password,
+                        self.runtime_password,
+                        self.client_secret,
+                    )
+                )
+            )
+            or not self.worker_password.get_secret_value().strip()
             or self.worker_password
             in (self.identity_password, self.runtime_password, self.db_password)
         ):

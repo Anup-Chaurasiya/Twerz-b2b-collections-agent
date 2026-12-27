@@ -13,7 +13,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from twerz import book_store, issues
+from twerz import book_store, issues, results
 from twerz.adapters.database import database
 from twerz.collections import Journal, JournalSnapshot
 from twerz.config import WorkerSettings
@@ -140,6 +140,13 @@ def main() -> None:
             raise SystemExit(1) from None
         finally:
             engine.dispose()
+        from twerz.telemetry import emit
+
+        emit(
+            "queue",
+            lag_seconds=float(health["lag_seconds"]),
+            dead_letters=health["dead"],
+        )
         print(json.dumps(health))
         raise SystemExit(
             int(bool(health["expired"] or health["dead"] or health["lag_seconds"] > 60))
@@ -158,6 +165,13 @@ def main() -> None:
     print("Worker started", flush=True)
     while not stopped.is_set():
         try:
+            exported = results.build_one(engine, lambda: datetime.now(UTC))
+        except SQLAlchemyError:
+            # A rolled-back export must not block the regular internal queue.
+            print("Export transaction unavailable", flush=True)
+            exported = False
+            stopped.wait(1)
+        try:
             token = claim(engine)
             if token:
                 start = monotonic()
@@ -173,7 +187,7 @@ def main() -> None:
                     file=sys.stderr,
                     flush=True,
                 )
-            else:
+            elif not exported:
                 stopped.wait(0.5)
         except SQLAlchemyError:
             print("Worker database unavailable", flush=True)

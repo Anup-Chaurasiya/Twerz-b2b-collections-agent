@@ -65,14 +65,12 @@ def scope(c: Connection, r: Request, write: bool = True) -> UUID:
     return bid
 
 
+REVISION = """select count(*)+1+bank_revision(:bid)+(select count(*) from issue_events where bid=:bid and action not in ('grant','access'))+(select count(*) from unmatched_credits where bid=:bid)+(select count(*) from collection_events where bid=:bid) from import_actions
+        where bid=:bid and action<>'preview'"""
+
+
 def revision(c: Connection, bid: UUID) -> int:
-    return int(
-        c.execute(
-            text("""select count(*)+1+bank_revision(:bid)+(select count(*) from issue_events where bid=:bid and action not in ('grant','access'))+(select count(*) from unmatched_credits where bid=:bid)+(select count(*) from collection_events where bid=:bid) from import_actions
-        where bid=:bid and action<>'preview'"""),
-            {"bid": bid},
-        ).scalar_one()
-    )
+    return int(c.execute(text(REVISION), {"bid": bid}).scalar_one())
 
 
 def replay(c: Connection, bid: UUID, key: UUID, fingerprint: str) -> UUID | None:
@@ -155,6 +153,37 @@ def bulk_rows(c: Connection, sql: str, bid: UUID) -> list[Row[Any]]:
 def balances(
     c: Connection, bid: UUID, company: str, day: date
 ) -> dict[tuple[str, int, str], tuple[UUID, Bill]]:
+    # Preview shares the transactionally maintained principal only if all
+    # movements are included at the requested cutoff. Otherwise replay as of day.
+    params = {"bid": bid, "company": company, "day": day}
+    if c.scalar(
+        text("""
+        select count(*)=(select count(*) from invoices where bid=:bid)
+          and bool_and(valid and checked is not null and (last_payment is null or last_payment<=:day))
+        from today_positions where bid=:bid"""),
+        params,
+    ):
+        result: dict[tuple[str, int, str], tuple[UUID, Bill]] = {}
+        # Stream the importer in bounded batches so a large preview does
+        # not monopolize the interpreter while Today is fetching its rows.
+        for i, buyer, bill, issued, due, original, principal in c.execute(
+            text("""
+            select invoice,name,bill,issued,due,original::text,(principal-paid)::text
+            from today_positions where bid=:bid and company=:company order by invoice""").execution_options(
+                yield_per=256
+            ),
+            params,
+        ):
+            facts = Bill(
+                buyer=buyer,
+                bill=bill,
+                issued=issued,
+                due=due,
+                original=original,
+                principal=principal,
+            )
+            result[facts.key] = (i, facts)
+        return result
     journal = Journal.load(c, bid)
     result = {}
     for row in journal.rows.values():
