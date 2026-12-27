@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router'
 import type { components } from '../schema'
 import { checked, date, rupees } from './amounts'
 import { UnmatchedCredits } from './UnmatchedCredits'
+import { Worker } from './Worker'
 import './today.css'
 
 type S = components['schemas']
@@ -151,6 +152,7 @@ export function Today(props: Props) {
       <button className="language" onClick={() => setLanguage(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>
     </div>
     <p className="context">{props.business.name} {data && ' · ' + date(data.day)}</p>
+    {!buyer && props.business.role !== 'viewer' && <Link to="/bank">Reconcile bank file</Link>}
     {buyer && <Link to="/today">← Today</Link>}
     <div role="status">{status}</div>
     {offline ? <p role="alert">Offline. Reconnect to review your books. No changes queued.</p>
@@ -164,6 +166,7 @@ export function Today(props: Props) {
           {show ? 'Show priority only' : 'Show all buyers (' + all.length + ')'}</button>}
         {!buyer && <UnmatchedCredits key={bid} credits={data.unmatched ?? []} version={data.revision}
           csrf={props.csrf} canEdit={props.business.role !== 'viewer'} reload={reload} />}
+        {!buyer && props.business.role === 'owner' && <Worker key={props.csrf + bid} bid={bid} csrf={props.csrf} />}
       </>}
   </main>
 }

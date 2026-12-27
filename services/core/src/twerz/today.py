@@ -1,14 +1,20 @@
 """Authenticated internal review. No decision grants permission to contact."""
 
+from collections import OrderedDict
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
+from threading import Lock
+from time import monotonic
 from typing import Literal
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_serializer
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, RowMapping, text
 
 from twerz import book_store as store
+from twerz import issues
+from twerz.access import session
 from twerz.collections import Journal, Unmatched, unmatched
 from twerz.identity import digest
 from twerz.ledger import Clock
@@ -154,93 +160,22 @@ def token(buyer: UUID, day: date, revision: int, seq: int | None) -> str:
 
 
 # The latest source check can be newer than the trusted opening.
-BILLS = (
-    """
-with trusted as ("""
-    + store.OPENINGS
-    + """ order by i.id,s.version desc),
-latest as (
- select distinct on (r.invoice) r.invoice,a.at,r.status,d.action,
+BILLS = """
+ select distinct on (r.invoice) r.invoice,a.at as checked,
+ (r.status in ('difference','missing') and d.action is null) as conflict,
  max(b.as_of) filter (where r.status in ('new','unchanged') or d.action='correct')
  over (partition by r.invoice) as as_of
  from source_rows r join import_batches b on (b.bid,b.id)=(r.bid,r.batch)
  join import_actions a on a.bid=r.bid and a.batch=r.batch and a.action='commit'
  left join import_actions d on d.bid=r.bid and d.batch=r.batch and d.invoice=r.invoice
  where r.bid=:bid order by r.invoice,a.version desc
-)
-select t.id,t.bill,t.due,t.principal,t.company,t.buyer,i.buyer as buyer_id,
- l.as_of,l.at as checked,(l.status in ('difference','missing') and l.action is null) as conflict
-from trusted t join latest l on t.id=l.invoice join invoices i on i.bid=:bid and i.id=t.id
-order by t.due,t.id
 """
-)
 
 
 def queue(c: Connection, bid: UUID, day: date) -> Queue:
     params = {"bid": bid}
     rev = store.revision(c, bid)
-    groups: dict[UUID, list[BillView]] = {}
-    names: dict[UUID, tuple[str, str]] = {}
-    sequences: dict[UUID, int] = {}
-    histories: dict[UUID, list[Activity]] = {}
-    journal = Journal(c, bid)
-    for r in c.execute(text(BILLS), params).mappings():
-        key = r["buyer_id"]
-        bill = BillView.model_validate(r)
-        bill.principal = journal.balance(bill.id)
-        pending = [e for e in journal.pending.values() if e.invoice == bill.id]
-        bill.claim = any(e.action != "hold" for e in pending)
-        promise = journal.promises.get(bill.id)
-        if promise:
-            bill.promise_due = promise.day
-            bill.shortfall = journal.shortfall(promise)
-        groups.setdefault(key, []).append(bill)
-        names[key] = (r["buyer"], r["company"])
-    for r in c.execute(
-        text("select * from buyer_activity where bid=:bid order by seq desc"), params
-    ).mappings():
-        sequences.setdefault(r["buyer"], r["seq"])
-        histories.setdefault(r["buyer"], []).append(Activity.model_validate(r))
-    buyers = []
-    for key, bills in groups.items():
-        history = histories.get(key, [])
-        paused = any(h.resume_on and h.resume_on > day for h in history)
-        assigned = next((h.assignee for h in history if h.assignee), None)
-        candidates = [
-            (
-                decide(
-                    b,
-                    day,
-                    snoozed=paused,
-                    hold=any(
-                        e.invoice == b.id and e.action == "hold"
-                        for e in journal.pending.values()
-                    ),
-                ),
-                b,
-            )
-            for b in bills
-        ]
-        task, _ = min(
-            candidates,
-            key=lambda pair: (pair[0].priority, -int(pair[1].principal), pair[1].due),
-        )
-        name, company = names[key]
-        buyers.append(
-            BuyerView(
-                id=key,
-                name=name,
-                company=company,
-                amount=str(sum(int(b.principal) for b in bills)),
-                version=token(key, day, rev, sequences.get(key)),
-                bills=bills,
-                history=history,
-                task=task,
-                assignee=assigned,
-                snoozed=paused,
-            )
-        )
-    buyers.sort(key=lambda b: (b.task.priority, -int(b.amount), b.bills[0].due, b.name))
+    buyers = ranked_buyers(c, bid, day, Journal.load(c, bid), rev)
     return Queue(
         revision=rev,
         unmatched=unmatched(c, bid),
@@ -254,14 +189,208 @@ def queue(c: Connection, bid: UUID, day: date) -> Queue:
     )
 
 
+def ranked_buyers(
+    c: Connection, bid: UUID, day: date, journal: Journal, rev: int
+) -> list[BuyerView]:
+    params = {"bid": bid}
+    sequences: dict[UUID, int] = {}
+    histories: dict[UUID, list[Activity]] = {}
+    cases = issues.history(c, bid)
+    snoozed: set[UUID] = set()
+    for r in c.execute(
+        text("select * from buyer_activity where bid=:bid order by seq desc"),
+        params,
+    ).mappings():
+        sequences.setdefault(r["buyer"], r["seq"])
+        histories.setdefault(r["buyer"], []).append(Activity.model_validate(r))
+        if r["resume_on"] and r["resume_on"] > day:
+            snoozed.add(r["buyer"])
+    return rank(
+        [row._mapping for row in store.bulk_rows(c, BILLS, bid)],
+        day,
+        journal,
+        cases,
+        snoozed,
+        sequences,
+        histories,
+        rev,
+    )
+
+
+def rank(
+    rows: Sequence[RowMapping],
+    day: date,
+    journal: Journal,
+    cases: dict[UUID, issues.Issue],
+    snoozed: set[UUID],
+    sequences: dict[UUID, int],
+    histories: dict[UUID, list[Activity]],
+    rev: int | None,
+) -> list[BuyerView]:
+    groups: dict[UUID, list[BillView]] = {}
+    names: dict[UUID, tuple[str, str]] = {}
+    disputes: dict[UUID, issues.Issue] = {}
+    held_buyers: set[tuple[str, str]] = set()
+    for case in cases.values():
+        if case.last.action == "release":
+            continue
+        disputes.setdefault(case.first.invoice, case)
+        if case.first.scope == "buyer":
+            row = journal.rows[case.first.invoice]
+            held_buyers.add((row.company, row.buyer))
+    claims = {e.invoice for e in journal.pending.values() if e.action != "hold"}
+    holds = {e.invoice for e in journal.pending.values() if e.action == "hold"}
+    for r in rows:
+        opening = journal.rows[r["invoice"]]
+        key = opening.buyer_id
+        bill = BillView(
+            id=opening.id,
+            bill=opening.bill,
+            due=opening.due,
+            principal=journal.balance(opening.id),
+            as_of=r["as_of"],
+            checked=r["checked"],
+            conflict=r["conflict"],
+        )
+        bill.dispute = bill.id in disputes
+        bill.claim = bill.id in journal.bank_holds or bill.id in claims
+        promise = journal.promises.get(bill.id)
+        if promise:
+            bill.promise_due = promise.day
+            bill.shortfall = journal.shortfall(promise)
+        groups.setdefault(key, []).append(bill)
+        names[key] = (opening.buyer, opening.company)
+    if len(rows) != len(journal.rows):
+        raise ValueError("Missing committed invoice facts")
+    buyers = []
+    for key, bills in groups.items():
+        bills.sort(key=lambda bill: (bill.due, bill.id))
+        history = histories.get(key, [])
+        paused = key in snoozed
+        assigned = next((h.assignee for h in history if h.assignee), None)
+        candidates = [
+            (
+                decide(
+                    b,
+                    day,
+                    snoozed=paused,
+                    hold=(
+                        not b.dispute and (names[key][1], names[key][0]) in held_buyers
+                    )
+                    or b.id in holds,
+                ),
+                b,
+            )
+            for b in bills
+        ]
+        task, _ = min(
+            candidates,
+            key=lambda pair: (
+                pair[0].priority,
+                not pair[1].dispute,
+                -int(pair[1].principal),
+                pair[1].due,
+            ),
+        )
+        if task.action == "verify" and task.invoice in journal.bank_holds:
+            task.reason = "Bank credit awaiting review"
+        if task.action == "dispute":
+            case = disputes[task.invoice]
+            assignment = next(
+                (e for e in reversed(case.events) if e.action == "assign"), None
+            )
+            assigned = assignment.assignee if assignment else None
+            task.reason = str(case.first.reason)
+            if assignment:
+                task.reason += f" · {assignment.note} · Due {assignment.deadline}"
+        name, company = names[key]
+        buyers.append(
+            BuyerView(
+                id=key,
+                name=name,
+                company=company,
+                amount=str(sum(int(b.principal) for b in bills)),
+                version=token(key, day, rev, sequences.get(key))
+                if rev is not None
+                else "",
+                bills=bills,
+                history=history,
+                task=task,
+                assignee=assigned,
+                snoozed=paused,
+            )
+        )
+    buyers.sort(key=lambda b: (b.task.priority, -int(b.amount), b.bills[0].due, b.name))
+    return buyers
+
+
+type CacheKey = tuple[UUID, str, date, UUID]
+
+
+class TodayCache:
+    """Bounded API-local responses. PostgreSQL invalidates keys in the write transaction."""
+
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.fills = [Lock() for _ in range(64)]
+        self.rows: OrderedDict[CacheKey, tuple[float, bytes]] = OrderedDict()
+        self.size = 0
+
+    def get(self, key: CacheKey) -> bytes | None:
+        with self.lock:
+            while self.rows and next(iter(self.rows.values()))[0] <= monotonic():
+                self.size -= len(self.rows.popitem(last=False)[1][1])
+            row = self.rows.get(key)
+            return row[1] if row else None
+
+    def put(self, key: CacheKey, body: bytes) -> None:
+        if len(body) > 16 * 1024 * 1024:
+            return
+        with self.lock:
+            if key in self.rows:
+                self.size -= len(self.rows.pop(key)[1])
+            self.rows[key] = (monotonic() + 60, body)
+            self.size += len(body)
+            while self.size > 64 * 1024 * 1024 or len(self.rows) > 256:
+                self.size -= len(self.rows.popitem(last=False)[1][1])
+
+
 def routes(
     app: FastAPI, engine: Engine, clock: Clock = lambda: datetime.now(UTC)
 ) -> None:
-    @app.get("/api/v1/today")
-    def read(request: Request) -> Queue:
+    cache = TodayCache()
+
+    def read_key(c: Connection, request: Request) -> CacheKey:
+        profile = session(c, request, False)
+        bid = profile.selected
+        if not bid:
+            raise HTTPException(403, "Access denied")
+        role = next(b.role for b in profile.choices if b.bid == bid)
+        epoch = c.scalar(text("select today_version(:bid)"), {"bid": bid})
+        if not epoch:
+            raise HTTPException(403, "Access denied")
+        return bid, role, business_day(clock()), epoch
+
+    @app.get("/api/v1/today", response_model=Queue)
+    def read(request: Request) -> Response:
         with engine.begin() as c:
-            bid = store.scope(c, request, False)
-            return queue(c, bid, business_day(clock()))
+            key = read_key(c, request)
+            body = cache.get(key)
+        if body is None:
+            # Coalesce concurrent cold reads without reserving pool connections.
+            with cache.fills[hash(key[0]) % len(cache.fills)]:
+                with engine.begin() as c:
+                    c.execute(text("set transaction isolation level repeatable read"))
+                    key = read_key(c, request)
+                    body = cache.get(key)
+                    if body is None:
+                        body = queue(c, key[0], key[2]).model_dump_json().encode()
+                # Recheck access and freshness after a potentially expensive rebuild.
+                with engine.begin() as c:
+                    if read_key(c, request) != key:
+                        raise HTTPException(409, "Books changed. Refresh Today.")
+                cache.put(key, body)
+        return Response(body, media_type="application/json")
 
     @app.post("/api/v1/today")
     def change(request: Request, body: Change) -> Change:

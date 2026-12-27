@@ -114,6 +114,7 @@ class VerifiedReceipt:
 class Kind(Enum):
     # TDS reduces collectible principal as withholding, never as bank cash.
     TDS = "tds"
+    FEE = "fee"
     # Discounts are commercial concessions and cannot fulfil a promise.
     DISCOUNT = "discount"
     CREDIT_NOTE = "credit_note"

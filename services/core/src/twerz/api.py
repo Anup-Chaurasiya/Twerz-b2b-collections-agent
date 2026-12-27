@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from twerz import bank, issues, operations, proof
 from twerz.access import routes
 from twerz.adapters.database import database
 from twerz.collections import routes as collection_routes
@@ -19,7 +20,11 @@ class Health(BaseModel):
     status: Literal["live", "ready", "unavailable"]
 
 
-def create_app(clock: Clock = lambda: datetime.now(UTC)) -> FastAPI:
+def create_app(
+    clock: Clock = lambda: datetime.now(UTC),
+    *,
+    test_scanner: proof.Scanner | None = None,
+) -> FastAPI:
     settings = Settings()
     engine = database(settings)
     app = FastAPI(title="VasooliGuard")
@@ -42,5 +47,12 @@ def create_app(clock: Clock = lambda: datetime.now(UTC)) -> FastAPI:
     routes(app, engine, settings)
     import_routes(app, engine, clock)
     collection_routes(app, engine, clock)
+    bank.routes(app, engine, clock)
     today_routes(app, engine, clock)
+    operations.routes(app, engine, clock)
+    if test_scanner and (
+        settings.env != "test" or not settings.db_name.startswith("twerz_test_")
+    ):
+        raise ValueError("Scanner injection requires an isolated database")
+    issues.routes(app, engine, clock, test_scanner or proof.local_scan)
     return app

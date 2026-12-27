@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { useState } from 'react'
 import type { components } from '../schema'
 import { checked, date, rupees } from './amounts'
@@ -22,10 +23,11 @@ export function paise(raw: string) {
   return String(value)
 }
 
-export function Collections({ info, role, csrf, reload }: {
+export function Collections({ info, role, csrf, reload, credit }: {
+  credit?: S['Credit']
   info: S['Detail'], role: string, csrf: string, reload: () => Promise<unknown>
 }) {
-  const [action, choose] = useState<Input['action']>('promise')
+  const [action, choose] = useState<Input['action']>(credit ? 'receipt' : 'promise')
   const [review, setReview] = useState<Input>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -38,7 +40,9 @@ export function Collections({ info, role, csrf, reload }: {
     : p.open_items.includes(e.request_id) && (action === 'resolve' || e.action === 'claim'))
   const draft = p.history.find(e => e.action === 'prepare' && e.request_id === p.draft && e.invoice === id)
   const [useDraft, setUseDraft] = useState(false)
-  const source = useDraft && bank ? draft : undefined
+  const source = credit ? { ...credit, evidence: 'Bank file ' + credit.batch + ' · row ' + credit.line,
+    bank_time: null, splits: { [id]: BigInt(credit.amount) < BigInt(p.choices[id][1]) ? credit.amount : p.choices[id][1] } }
+    : useDraft && bank ? draft : undefined
   function submit(form: FormData) {
     const get = (name: string) => String(form.get(name) ?? '').trim()
     setError('')
@@ -85,10 +89,14 @@ export function Collections({ info, role, csrf, reload }: {
   }
   const decimal = (v?: string | null) => v ? rupees(v).replace(/[₹,]/g, '') : ''
   return <section className="collections">
-    <h2>Collections</h2>
-    {p.held && <p className="notice">Buyer on hold · Check evidence before release.</p>}
+    {!credit && <h2>Collections</h2>}
+    {p.bank_hold && !credit && <p className="notice">Bank review pending · Reminders paused.
+      {role !== 'viewer' && <Link to="/bank"> Review credits</Link>}</p>}
+    {p.blockers.map(e => <p className="notice" key={e.request_id}>
+      Buyer on hold · {recorded[e.action]} · {e.evidence} · <Link to={'/invoices/' + e.invoice}>Review {p.choices[e.invoice][0]}</Link>
+    </p>)}
     {p.due && <p>Promise due {date(p.due)} · Shortfall {rupees(p.shortfall!)}</p>}
-    {p.history.slice().reverse().map(e => <div className="record" key={e.request_id}>
+    {!credit && p.history.slice().reverse().map(e => <div className="record" key={e.request_id}>
       <b>{recorded[e.action]} {e.amount && rupees(e.amount)}</b>
       {e.day && <> · {date(e.day)}</>}
       {e.action === 'receipt' && p.history.some(r => r.action === 'reverse' && r.target === e.request_id) && <small>Reversed</small>}
@@ -103,23 +111,25 @@ export function Collections({ info, role, csrf, reload }: {
     </div>)}
     {role !== 'viewer' && <form onSubmit={event => { event.preventDefault(); submit(new FormData(event.currentTarget)) }}>
       <fieldset hidden={!!review} disabled={!!review}>
-        <label>Collection action<select value={action} onChange={e => { choose(e.target.value as Input['action']); setUseDraft(false); setError('') }}>
+        {!credit && <label>Collection action<select value={action} onChange={e => { choose(e.target.value as Input['action']); setUseDraft(false); setError('') }}>
           {Object.entries(labels).filter(([key]) => role === 'owner' || ['promise','claim','hold','prepare','uncertain'].includes(key))
             .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select></label>
-        {action === 'receipt' && draft && <button type="button" onClick={() => setUseDraft(true)}>Load prepared receipt</button>}
+        </select></label>}
+        {!credit && action === 'receipt' && draft && <button type="button" onClick={() => setUseDraft(true)}>Load prepared receipt</button>}
         <div key={action + useDraft}>
-          {(bank || ['promise','claim','adjust'].includes(action)) && <label>Amount (₹)<input required name="amount" inputMode="decimal" defaultValue={decimal(source?.amount)} /></label>}
-          {(bank || action === 'promise') && <label>{bank ? 'Bank value date' : 'Promise date'}<input required type="date" name="day" defaultValue={source?.day ?? ''} /></label>}
+          {credit && <>{Object.entries({ amount: decimal(credit.amount), day: credit.day, account: credit.account,
+            transaction: credit.transaction }).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}</>}
+          {!credit && (bank || ['promise','claim','adjust'].includes(action)) && <label>Amount (₹)<input required name="amount" inputMode="decimal" defaultValue={decimal(source?.amount)} /></label>}
+          {!credit && (bank || action === 'promise') && <label>{bank ? 'Bank value date' : 'Promise date'}<input required type="date" name="day" defaultValue={source?.day ?? ''} /></label>}
           {bank && <>
             <label>Bank time (IST, optional)<input name="time" type="time" defaultValue={source?.bank_time ? new Date(Date.parse(source.bank_time) + 330 * 60000).toISOString().slice(11, 16) : ''} /></label>
-            <label>Bank account reference<input name="account" required defaultValue={source?.account} /></label>
-            <label>Bank transaction ID<input name="transaction" required defaultValue={source?.transaction} /></label>
+            {!credit && <><label>Bank account reference<input name="account" required defaultValue={source?.account} /></label>
+            <label>Bank transaction ID<input name="transaction" required defaultValue={source?.transaction} /></label></>}
             {Object.entries(p.choices).map(([k, [bill, value]]) => <label key={k}>Allocate to {bill} · {rupees(value)} open
               <input required={k === id} name={k} inputMode="decimal" defaultValue={decimal(source?.splits?.[k])} /></label>)}
           </>}
           {proof && <label>Verified bank time (IST)<input required name="time" type="time" step="1" /></label>}
-          {action === 'adjust' && <label>Adjustment<select name="kind">{['tds','credit_note','discount','write_off','debit_note'].map(k => <option key={k} value={k}>{k.replace('_',' ')}</option>)}</select></label>}
+          {action === 'adjust' && <label>Adjustment<select name="kind">{['tds','fee','credit_note','discount','write_off','debit_note'].map(k => <option key={k} value={k}>{k.replace('_',' ')}</option>)}</select></label>}
           {(['resolve','reject','reverse','bank_time'].includes(action) || (action === 'receipt' && targets.length > 0)) && <label>Linked evidence<select name="target" required={action !== 'receipt'}>
             <option value="">{action === 'receipt' ? 'Separate payment' : 'Choose entry'}</option>
             {targets.map(t => <option key={t.request_id} value={t.request_id}>{t.transaction} {t.day && date(t.day)} {t.evidence} {t.amount && rupees(t.amount)}</option>)}

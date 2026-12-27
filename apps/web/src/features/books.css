@@ -67,8 +67,30 @@
   .access.books, .books .extra { animation: none; }
   .books .line span:first-child::before { transition: none; }
 }
-.books .collections fieldset { margin: 1rem 0; padding: 0; min-width: 0; border: 0; }
-.books .collections label { display: block; margin: .9rem 0; }
-.books .collections input, .books .collections select { width: 100%; min-width: 0; box-sizing: border-box; }
+.books :is(.collections, .issues) fieldset { margin: 1rem 0; padding: 0; min-width: 0; border: 0; }
+.books :is(.collections, .issues) label { display: block; margin: .9rem 0; }
+.books :is(.collections, .issues) :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
+.books .issues input[type=checkbox] { width: auto; }
 .books .record { border-top: 1px solid #cbd7d3; padding: .85rem 0; overflow-wrap: anywhere; }
-.books .collections { display: block; overflow-wrap: anywhere; margin: 2rem 0; }
+.books :is(.collections, .issues) { display: block; overflow-wrap: anywhere; margin: 2rem 0; }
+.books .issues .case { display: block; border-left: 3px solid #22715a; padding-left: 1rem; margin-bottom: 1rem; }
+.books .issues img { display: block; max-width: 100%; margin-top: 1rem; }
+.books .issues summary { cursor: pointer; padding: .9rem .25rem; font-weight: 600; }
+.books .issues form { padding-bottom: 1rem; }
+.books .issues button { white-space: normal; max-width: 100%; }
+
+.books .bank section { display: block; margin: 1.75rem 0; }
+.books .bank h1 { margin-bottom: 1rem; }
+.books .bank h2 { margin-bottom: .8rem; }
+.books .bank summary { padding: 1rem 0; }
+.books .bank .entry { border: 0; }
+.books .bank .entry span:first-child::before { content: '› '; color: #22715a; }
+.books .bank .entry span:last-child { flex-shrink: 0; max-width: 48%; }
+.books .bank .extra { padding: .2rem 0 1rem; }
+.books .bank .extra a { padding: .5rem 0; }
+.books .bank .extra details { margin-top: 1.25rem; }
+.books .bank form { grid-template-columns: minmax(0, 1fr); margin: 1rem 0; }
+.books .bank input[type=hidden] { display: none; }
+.books .bank .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 1rem; }
+.books .bank .totals strong { font: 600 clamp(1.15rem, 4vw, 1.7rem) system-ui; letter-spacing: -.03em; }
+.books .bank .totals span { color: #e4f2ed; }

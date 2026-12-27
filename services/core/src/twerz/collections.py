@@ -1,17 +1,18 @@
 """One immutable decision per request. Projection delegates accounting to Ledger."""
 
 import json
+from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, Row, text
 
 from twerz.identity import digest
-from twerz.ledger import Clock, Ledger
+from twerz.ledger import Clock
 from twerz.money import (
     Adjustment,
     Allocation,
@@ -25,6 +26,7 @@ from twerz.money import (
     business_day,
     require,
 )
+from twerz.replay import Replay
 
 type Amount = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,27}$")]
 type Ref = Annotated[str, Field(max_length=120)]
@@ -94,6 +96,7 @@ class Conflict(BaseModel):
 
 
 class Position(BaseModel):
+    bank_hold: bool = False
     draft: UUID | None = None
     history: list[Entry]
     open_items: list[UUID]
@@ -103,42 +106,62 @@ class Position(BaseModel):
     missed: dict[UUID, str] = {}
     due: date | None = None
     held: bool = False
+    blockers: list[Entry]
+
+
+@dataclass(frozen=True)
+class JournalSnapshot:
+    rows: dict[UUID, Row[Any]]
+    bank_holds: set[UUID]
+    events: list[str]
+
+    @classmethod
+    def read(
+        cls,
+        c: Connection,
+        bid: UUID,
+        *,
+        for_posting: UUID | None = None,
+        planning: bool = False,
+    ) -> "JournalSnapshot":
+        from twerz.book_store import OPENINGS, bulk_rows
+
+        # Receipt splits and all linked corrections are confined to one buyer.
+        # Idempotency, bank identity and the book revision stay business-wide.
+        openings = OPENINGS
+        events = "select entry::text from collection_events where bid=:bid"
+        params: dict[str, object] = {"bid": bid}
+        if for_posting is not None:
+            params["invoice"] = for_posting
+            openings += " and i.buyer=(select buyer from invoices where bid=:bid and id=:invoice)"
+            events += " and invoice=any(cast(:ids as uuid[]))"
+        openings += " order by i.id,s.version desc"
+        data = (
+            bulk_rows(c, openings, bid)
+            if for_posting is None
+            else list(c.execute(text(openings), params))
+        )
+        rows = {row.id: row for row in data}
+        if for_posting is not None:
+            params["ids"] = list(rows)
+        bank_holds = set(
+            c.scalars(text("select invoice from bank_holds(:bid)"), {"bid": bid})
+        )
+        if planning:
+            # Drafts have no balance, promise or task effect.
+            events += " and action<>'prepare'"
+        return cls(
+            rows, bank_holds, list(c.scalars(text(events + " order by seq"), params))
+        )
 
 
 class Journal:
-    def __init__(self, c: Connection, bid: UUID):
-        from twerz.book_store import OPENINGS
-
-        self.rows = {
-            r.id: r
-            for r in c.execute(
-                text(OPENINGS + " order by i.id,s.version desc"), {"bid": bid}
-            )
-        }
-        self.drafts: dict[UUID, Entry] = {}
-        self.entries: dict[UUID, Entry] = {}
-        self.pending: dict[UUID, Entry] = {}
-        self.promises: dict[UUID, Entry] = {}
-        self.ledger = Ledger(
-            tuple(
-                Opening(
-                    str(i),
-                    r.buyer,
-                    r.as_of,
-                    Paise(int(r.original)),
-                    Paise(int(r.principal)),
-                )
-                for i, r in self.rows.items()
-            )
-        )
-        for raw in c.scalars(
-            text("select entry from collection_events where bid=:bid order by seq"),
-            {"bid": bid},
-        ):
-            self.apply(Entry.model_validate(raw))
-
-        self.project()
-        if self.drafts:
+    @classmethod
+    def load(
+        cls, c: Connection, bid: UUID, *, for_posting: UUID | None = None
+    ) -> "Journal":
+        journal = cls(JournalSnapshot.read(c, bid, for_posting=for_posting))
+        if journal.drafts:
             changes = {
                 row.invoice: row.version
                 for row in c.execute(
@@ -151,18 +174,70 @@ class Journal:
                 )
             }
             reviews = {(u.account, u.transaction): u.version for u in unmatched(c, bid)}
-            self.drafts = {
+            journal.drafts = {
                 i: d
-                for i, d in self.drafts.items()
+                for i, d in journal.drafts.items()
                 if reviews.get((d.account, d.transaction), 0) <= d.version
                 and all(changes.get(k, 0) <= d.version for k in d.splits)
             }
+
+        return journal
+
+    def __init__(self, snapshot: JournalSnapshot):
+        self.rows = snapshot.rows
+        self.bank_holds = snapshot.bank_holds
+        self.drafts: dict[UUID, Entry] = {}
+        self.entries: dict[UUID, Entry] = {}
+        self.pending: dict[UUID, Entry] = {}
+        self.promises: dict[UUID, Entry] = {}
+        self.ledger = Replay(
+            tuple(
+                Opening(
+                    str(i),
+                    r.buyer,
+                    r.as_of,
+                    Paise(int(r.original)),
+                    Paise(int(r.principal)),
+                )
+                for i, r in self.rows.items()
+            )
+        )
+        for raw in snapshot.events:
+            self.apply(Entry.model_validate_json(raw))
+
+        self.project()
 
     def project(self) -> None:
         # Stored responses remain immutable. History reflects subsequent proof,
         # reversals and retrospective receipts without rewriting journal rows.
         self.credits = self.ledger.automatic_credits()
+        self.paid: dict[str, int] = {}
+        self.on_time: dict[str, int] = {}
+        self.movements: dict[UUID, list[tuple[date, int]]] = {}
+        for target, credits in (
+            (self.paid, self.credits),
+            (self.on_time, self.ledger.automatic_credits(at_due=True)),
+        ):
+            for key, value in credits.values():
+                target[key] = target.get(key, 0) + value
         for event in self.entries.values():
+            if event.action in ("receipt", "reverse"):
+                when = (
+                    event.day if event.action == "receipt" else business_day(event.at)
+                )
+                assert when
+                for invoice, amount in event.splits.items():
+                    self.movements.setdefault(invoice, []).append(
+                        (when, int(amount) * (1 if event.action == "reverse" else -1))
+                    )
+            elif event.action == "adjust":
+                self.movements.setdefault(event.invoice, []).append(
+                    (
+                        business_day(event.at),
+                        int(event.amount or 0)
+                        * (1 if event.kind == Kind.DEBIT_NOTE else -1),
+                    )
+                )
             if event.action == "receipt":
                 event.attribution = {}
                 for invoice in event.splits:
@@ -170,13 +245,9 @@ class Journal:
                     if credit:
                         event.attribution[invoice] = (credit[0], str(credit[1]))
 
-    def shortfall(self, p: Entry, cutoff: date | None = None) -> int:
-        credits = (
-            self.credits if cutoff is None else self.ledger.automatic_credits(cutoff)
-        )
-        return int(p.amount or 0) - sum(
-            v for key, v in credits.values() if key == str(p.request_id)
-        )
+    def shortfall(self, p: Entry, *, at_due: bool = False) -> int:
+        totals = self.on_time if at_due else self.paid
+        return int(p.amount or 0) - totals.get(str(p.request_id), 0)
 
     def balance(self, i: UUID) -> str:
         return str(self.ledger.balance(str(i)))
@@ -210,7 +281,7 @@ class Journal:
             require(e.day is not None, "Due date required")
             assert e.day
             prior = self.promises.get(i)
-            l = l.post(
+            l.append(
                 Promise(
                     source,
                     str(i),
@@ -224,7 +295,7 @@ class Journal:
         elif e.action == "adjust":
             require(e.kind is not None, "Choose adjustment type")
             assert e.kind
-            l = l.post(Adjustment(source, str(i), day, amount, e.kind))
+            l.append(Adjustment(source, str(i), day, amount, e.kind))
         elif e.action in ("reverse", "bank_time"):
             original = self.entries.get(e.target) if e.target else None
             require(
@@ -240,9 +311,9 @@ class Journal:
                     e.bank_time is not None and e.bank_time <= e.at, "Check bank time"
                 )
                 assert e.bank_time
-                l = l.post(BankTimeEvidence(source, bank_key, e.bank_time))
+                l.append(BankTimeEvidence(source, bank_key, e.bank_time))
             else:
-                l = l.post(Reversal(source, bank_key, e.at, e.evidence))
+                l.append(Reversal(source, bank_key, e.at, e.evidence))
                 if original.target and original.target not in self.pending:
                     decision = next(
                         (
@@ -267,14 +338,14 @@ class Journal:
             receipt = VerifiedReceipt(
                 e.transaction, e.account, e.day, amount, e.bank_time
             )
-            l = l.post(receipt)
+            if e.action == "prepare":
+                l = l.preview(receipt.key, [str(j) for j in e.splits])
+            l.append(receipt)
             for j, v in e.splits.items():
                 require(j in self.rows and self.related(i, j), "Check buyer")
                 allocation = f"{source}/{j}"
-                l = l.post(Allocation(allocation, receipt.key, str(j), Paise(int(v))))
+                l.append(Allocation(allocation, receipt.key, str(j), Paise(int(v))))
             e.excess = str(l.unapplied(receipt.key))
-        if e.action != "prepare":
-            self.ledger = l
         e.balances = {j: str(l.balance(str(j))) for j in {i, *e.splits}}
         self.entries[key] = e
         for invoice, draft in list(self.drafts.items()):
@@ -296,19 +367,10 @@ class Journal:
             self.project()
 
     def as_of(self, i: UUID, day: date) -> str:
-        value = int(self.rows[i].principal)
-        for e in self.entries.values():
-            when = e.day if e.action == "receipt" else business_day(e.at)
-            if when and when <= day:
-                if e.action in ("receipt", "reverse"):
-                    value += int(e.splits.get(i, "0")) * (
-                        1 if e.action == "reverse" else -1
-                    )
-                if e.invoice == i and e.action == "adjust":
-                    value += int(e.amount or 0) * (
-                        1 if e.kind == Kind.DEBIT_NOTE else -1
-                    )
-        return str(value)
+        return str(
+            int(self.rows[i].principal)
+            + sum(amount for when, amount in self.movements.get(i, []) if when <= day)
+        )
 
     def position(self, i: UUID, day: date) -> Position:
         history = [e for e in self.entries.values() if i in e.balances]
@@ -326,7 +388,14 @@ class Journal:
                     and e.request_id not in reversed_ids
                 )
                 remaining[claim.request_id] = str(max(0, int(claim.amount or 0) - paid))
+        blockers = [
+            e
+            for e in self.pending.values()
+            if e.invoice == i or (e.action != "hold" and self.related(i, e.invoice))
+        ]
+        bank_hold = any(j in self.rows and self.related(i, j) for j in self.bank_holds)
         return Position(
+            bank_hold=bank_hold,
             history=history,
             draft=self.drafts[i].request_id if i in self.drafts else None,
             open_items=[e.request_id for e in active],
@@ -339,14 +408,12 @@ class Journal:
             due=p.day if p else None,
             shortfall=str(self.shortfall(p)) if p else None,
             missed={
-                e.request_id: str(self.shortfall(e, e.day))
+                e.request_id: str(self.shortfall(e, at_due=True))
                 for e in history
                 if e.action == "promise" and e.day and e.day < day
             },
-            held=any(
-                e.invoice == i or (e.action != "hold" and self.related(i, e.invoice))
-                for e in self.pending.values()
-            ),
+            blockers=blockers,
+            held=bool(blockers) or bank_hold,
         )
 
 
@@ -498,9 +565,18 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
                     {"bid": bid, "old": old.request_id},
                 )
                 return prior
-            j = Journal(c, bid)
+            j = Journal.load(c, bid, for_posting=body.invoice)
             if body.invoice not in j.rows:
                 raise HTTPException(404, "Invoice unavailable")
+            if body.action in ("prepare", "receipt"):
+                company = c.scalar(
+                    text(
+                        "select company from bank_accounts where bid=:bid and account=:account"
+                    ),
+                    args,
+                )
+                if company is not None and company != j.rows[body.invoice].company:
+                    return conflict("bank_conflict")
             c.execute(
                 text("select collection_guard(:bid,:ids,null)"),
                 {"bid": bid, "ids": [i for i in j.rows if j.related(i, body.invoice)]},

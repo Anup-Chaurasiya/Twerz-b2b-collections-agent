@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from test_access import client, first, join
+from test_bank import BANK
 from test_imports import CSV
 
 from twerz.api import create_app
@@ -39,7 +40,9 @@ def test_operator_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Non
     origin = "http://localhost:18765"
     monkeypatch.setenv("TWERZ_ORIGIN", origin)
     days = [15]
-    api = create_app(lambda: datetime(2026, 12, days[0], 9, tzinfo=UTC))
+    api = create_app(
+        lambda: datetime(2026, 12, days[0], 9, tzinfo=UTC), test_scanner=lambda _: True
+    )
     api.mount("/assets", StaticFiles(directory=dist / "assets"))
 
     @api.get("/")
@@ -48,6 +51,8 @@ def test_operator_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Non
 
     @api.get("/invoices/{invoice}")
     @api.get("/today")
+    @api.get("/bank")
+    @api.get("/bank/{source}")
     @api.get("/imports")
     def imports() -> FileResponse:
         return index()
@@ -109,10 +114,61 @@ def test_operator_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Non
             page.get_by_text("Signed in as owner").wait_for()
             journeys(page, origin, root)
             payments(page, origin, days, root)
+            days[0] = 18
+            reconciliation(page, origin, root, first(admin))
             browser.close()
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+
+
+def reconciliation(page: Any, origin: str, root: Path, code: str) -> None:
+    shots = root / "private" / "phase09"
+    shots.mkdir(parents=True, exist_ok=True)
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.goto(origin)
+    page.get_by_text("Join a business").click()
+    page.get_by_label("Invitation code").fill(code)
+    page.get_by_label("setting up a new business").check()
+    page.get_by_label("Business name").fill("Bank fixture")
+    page.get_by_label("Preferred language").fill("English")
+    page.get_by_text("Accept invitation", exact=True).click()
+    page.get_by_role("heading", name="Bank fixture").wait_for()
+    page.get_by_role("link", name="Invoice imports").click()
+    page.locator('input[type="file"]').set_input_files(
+        {"name": "invoices.csv", "mimeType": "text/csv", "buffer": CSV.encode()}
+    )
+    page.get_by_text("Preview invoices", exact=True).click()
+    page.get_by_text("Confirm import", exact=True).click()
+    page.get_by_role("heading", name="Confirmed import").wait_for()
+    page.get_by_role("link", name="Bank", exact=True).click()
+    source = root / "Twerz-Start/fixtures/bank.csv"
+    data = source.read_text(encoding="utf-8-sig") if source.exists() else BANK
+    assert data.strip() == BANK.strip()
+    page.locator('input[type="file"]').set_input_files(
+        {"name": "bank.csv", "mimeType": "text/csv", "buffer": data.encode()}
+    )
+    page.get_by_text("Preview bank credits", exact=True).click()
+    page.get_by_text("₹1,60,000", exact=True).wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 360
+    page.get_by_text("Link account and import", exact=True).click()
+    page.get_by_text("For owner review (2)").wait_for()
+    for n in (1, 2):
+        row = page.locator(".bank details").filter(has_text=f"DEMO-R{n}").first
+        row.locator("summary").first.click()
+        row.get_by_text("Review change", exact=True).click()
+        row.get_by_text("Verify and approve", exact=True).click()
+        page.get_by_text(f"Approved ({n})", exact=True).wait_for()
+    page.get_by_text("₹2,20,000", exact=True).wait_for()
+    page.get_by_text("₹1,30,000", exact=True).wait_for()
+    page.get_by_text("Unmatched (1)", exact=True).wait_for()
+    assert page.locator(".bank section > details").first.bounding_box()["width"] >= 300
+    page.locator("summary").filter(has_text="DEMO-R3").click()
+    assert page.get_by_label("Verify against invoice").first.input_value() == ""
+    assert page.evaluate("document.documentElement.scrollWidth") <= 360
+    page.screenshot(path=shots / "review.png", full_page=True, animations="disabled")
+    page.get_by_text("Bank source · Row 5").click()
+    page.get_by_text("unknown", exact=True).wait_for()
 
 
 def journeys(page: Any, origin: str, root: Path) -> None:
@@ -186,6 +242,48 @@ def journeys(page: Any, origin: str, root: Path) -> None:
     page.get_by_text("Access denied", exact=False).wait_for()
 
 
+def challan(page: Any, url: str, root: Path) -> None:
+    shots = root / "private" / "phase08"
+    shots.mkdir(parents=True, exist_ok=True)
+    sample = page.context.new_page()
+    sample.set_content(
+        "<h3>Synthetic challan DC-30</h3><p>Buyer C · DEMO-030</p><i>Signed by Test Receiving</i>"
+    )
+    proof = sample.locator("body").screenshot()
+    sample.close()
+    page.goto(url)
+    page.get_by_text("Report an issue").click()
+    page.get_by_text("Open issue and pause reminders").click()
+    page.get_by_label("Responsible member").select_option(index=1)
+    page.get_by_label("Deadline").fill("2026-12-16")
+    page.get_by_text("Save assignment").click()
+    page.get_by_label("Buyer reference on proof").fill("C")
+    page.get_by_label("Invoice number on proof").fill("DEMO-030")
+    page.get_by_label("Document type and number").fill("Signed challan DC-30")
+    page.locator('input[type="file"]').set_input_files(
+        {"name": "proof.png", "mimeType": "image/png", "buffer": proof}
+    )
+    page.get_by_text("Scan and attach").click()
+    page.get_by_text("View private proof").click()
+    page.get_by_alt_text("Private document preview").wait_for()
+    page.get_by_label("Confirm matching signed challan").check()
+    page.get_by_label("Proof checks").fill("Signature and references checked")
+    page.get_by_text("Prepare preview", exact=True).click()
+    page.get_by_label("Acknowledged by").fill("Test receiving")
+    page.get_by_label("Agreed resolution").fill("Confirmed DC-30")
+    page.get_by_label("Acknowledgement date").fill("2026-12-15")
+    page.get_by_text("Record acknowledgement", exact=True).click()
+    page.get_by_label("Owner resolution").fill("Verified acknowledgement")
+    assert not page.get_by_text("Reassign issue").count()
+    page.get_by_text("Approve and release this hold").click()
+    page.get_by_text("Hold released", exact=True).wait_for()
+    page.get_by_text("Evidence timeline", exact=True).wait_for()
+    assert page.locator(".issues .record").count() == 6
+    assert page.locator(".totals strong").first.inner_text() == "₹30,000"
+    assert page.evaluate("document.documentElement.scrollWidth") <= 360
+    page.locator(".issues").screenshot(path=shots / "owner.png")
+
+
 def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     shots = root / "private" / "phase07"
     shots.mkdir(parents=True, exist_ok=True)
@@ -228,6 +326,7 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     def balance(value: str) -> None:
         assert page.locator(".totals strong").first.inner_text() == value
 
+    challan(page, urls["C"], root)
     page.goto(urls["A"])
     save("promise", "Friday A", "100000")
     save("claim", "Screenshot A", "100000")
@@ -359,3 +458,10 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     page.locator(".record").filter(has_text="Timed bank evidence").wait_for()
     page.get_by_text("Shortfall ₹0", exact=False).wait_for()
     balance("₹20,000")
+
+    save("hold", "Check delivery")
+    page.get_by_text("Report an issue").click()
+    page.get_by_label("Issue reason").select_option("Quality dispute")
+    page.get_by_text("Open issue and pause reminders").click()
+    page.get_by_text("Routine reminders paused", exact=False).wait_for()
+    page.locator(".collections .notice").filter(has_text="Check delivery").wait_for()

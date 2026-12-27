@@ -3,7 +3,7 @@ import subprocess
 import sys
 
 
-def test_shutdown() -> None:
+def test_shutdown(isolated_db: None) -> None:
     if sys.platform == "win32":
         flags = subprocess.CREATE_NEW_PROCESS_GROUP
         shutdown = signal.CTRL_BREAK_EVENT
@@ -18,7 +18,7 @@ def test_shutdown() -> None:
     )
     try:
         assert process.stdout
-        assert process.stdout.readline().strip() == "Worker started (idle)"
+        assert process.stdout.readline().strip() == "Worker started"
         process.send_signal(shutdown)
         output, _ = process.communicate(timeout=5)
         assert process.returncode == 0

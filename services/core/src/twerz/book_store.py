@@ -6,11 +6,13 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, Row, text
 
 from twerz.access import allowed, session
 from twerz.books import Bill, Preview
 from twerz.collections import Journal, Position
+from twerz.issues import Issue, IssueEvent, blocking
+from twerz.issues import history as issue_history
 
 
 class Summary(BaseModel):
@@ -42,6 +44,10 @@ class Detail(BaseModel):
     opening_version: int
     version: int
     position: Position
+    issues: list[Issue]
+    members: dict[UUID, str]
+    issue_hold: bool
+    related_issues: list[IssueEvent]
     current: Bill
     history: list[Review]
 
@@ -62,7 +68,7 @@ def scope(c: Connection, r: Request, write: bool = True) -> UUID:
 def revision(c: Connection, bid: UUID) -> int:
     return int(
         c.execute(
-            text("""select count(*)+1+(select count(*) from unmatched_credits where bid=:bid)+(select count(*) from collection_events where bid=:bid) from import_actions
+            text("""select count(*)+1+bank_revision(:bid)+(select count(*) from issue_events where bid=:bid and action not in ('grant','access'))+(select count(*) from unmatched_credits where bid=:bid)+(select count(*) from collection_events where bid=:bid) from import_actions
         where bid=:bid and action<>'preview'"""),
             {"bid": bid},
         ).scalar_one()
@@ -121,7 +127,7 @@ def load(c: Connection, bid: UUID, batch: UUID, confirmed: bool = False) -> Prev
 
 
 OPENINGS = """
-    select distinct on (i.id) i.id,i.company,b.source_id as buyer,i.bill,
+    select distinct on (i.id) i.id,i.company,b.source_id as buyer,i.bill,i.buyer as buyer_id,
         s.version,m.as_of,r.issued,r.due,r.original::text,r.principal::text
     from invoices i join buyers b on b.bid=i.bid and b.id=i.buyer
     join invoice_snapshots s on s.bid=i.bid and s.invoice=i.id
@@ -130,18 +136,33 @@ OPENINGS = """
     where i.bid=:bid """
 
 
+def bulk_rows(c: Connection, sql: str, bid: UUID) -> list[Row[Any]]:
+    """Protect full-book joins from quadratic plans before a new tenant has statistics.
+
+    Leave point lookups, writes and pooled connections on their original settings.
+    PostgreSQL restores transaction-local settings on rollback too.
+    """
+    previous = c.scalar(text("show enable_nestloop"))
+    c.execute(text("set local enable_nestloop=off"))
+    rows = list(c.execute(text(sql), {"bid": bid}))
+    c.execute(
+        text("select set_config('enable_nestloop',:previous,true)"),
+        {"previous": previous},
+    )
+    return rows
+
+
 def balances(
     c: Connection, bid: UUID, company: str, day: date
 ) -> dict[tuple[str, int, str], tuple[UUID, Bill]]:
-    journal = Journal(c, bid)
+    journal = Journal.load(c, bid)
     result = {}
-    for row in c.execute(
-        text(OPENINGS + " and i.company=:company order by i.id,s.version desc"),
-        {"bid": bid, "company": company},
-    ).mappings():
-        facts = Bill.model_validate(row)
-        facts.principal = journal.as_of(row["id"], day)
-        result[facts.key] = (row["id"], facts)
+    for row in journal.rows.values():
+        if row.company != company:
+            continue
+        facts = Bill.model_validate(row._mapping)
+        facts.principal = journal.as_of(row.id, day)
+        result[facts.key] = (row.id, facts)
     return result
 
 
@@ -252,10 +273,21 @@ def detail(c: Connection, bid: UUID, invoice: UUID, today: date) -> Detail:
         )
         for r in rows
     ]
-    journal = Journal(c, bid)
+    journal = Journal.load(c, bid)
     facts.principal = journal.balance(invoice)
+    from twerz.today import team
+
+    cases = issue_history(c, bid)
+    active = blocking(cases, journal, invoice)
+    held = bool(active)
+    position = journal.position(invoice, today)
+    position.held = position.held or held
     return Detail(
-        position=journal.position(invoice, today),
+        issues=[case for case in cases.values() if case.first.invoice == invoice],
+        members={m.id: m.label for m in team(c, bid)},
+        issue_hold=held,
+        related_issues=[case.first for case in active if case.first.invoice != invoice],
+        position=position,
         id=invoice,
         company=current["company"],
         business_date=today,

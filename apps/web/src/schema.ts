@@ -290,6 +290,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read */
+        get: operations["read_api_v1_bank_get"];
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_bank_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bank/{batch}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Commit */
+        post: operations["commit_api_v1_bank__batch__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bank/{batch}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Source */
+        get: operations["source_api_v1_bank__batch__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bank/{source_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss */
+        post: operations["dismiss_api_v1_bank__source_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/today": {
         parameters: {
             query?: never;
@@ -302,6 +371,92 @@ export interface paths {
         put?: never;
         /** Change */
         post: operations["change_api_v1_today_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/worker": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read */
+        get: operations["read_api_v1_worker_get"];
+        put?: never;
+        /** Control */
+        post: operations["control_api_v1_worker_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change */
+        post: operations["change_api_v1_issues_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach */
+        post: operations["attach_api_v1_issues_proof_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/ticket/{document}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ticket */
+        post: operations["ticket_api_v1_issues_ticket__document__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read */
+        post: operations["read_api_v1_issues_read_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -334,6 +489,138 @@ export interface components {
             resume_on: string | null;
         };
         Amount: string;
+        /** BankInvoice */
+        BankInvoice: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Company */
+            company: string;
+            /** Buyer */
+            buyer: string;
+            /** Bill */
+            bill: string;
+            /** Balance */
+            balance: string;
+            /**
+             * Opening
+             * Format: date
+             */
+            opening: string;
+        };
+        /** BankPreview */
+        BankPreview: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Version */
+            version: number;
+            /** Preview Hash */
+            preview_hash: string;
+            /** Account */
+            account: string;
+            /** Company */
+            company: string;
+            /** Bound */
+            bound: boolean;
+            /** Rows */
+            rows: components["schemas"]["BankRow"][];
+            /** Errors */
+            errors: components["schemas"]["Problem"][];
+            /** Total */
+            total: string;
+        };
+        /** BankReport */
+        BankReport: {
+            /** Version */
+            version: number;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Credits */
+            credits: components["schemas"]["Credit"][];
+            /** Invoices */
+            invoices: components["schemas"]["BankInvoice"][];
+            /** Gross */
+            gross: string;
+            /** Allocated */
+            allocated: string;
+            /** Reversed */
+            reversed: string;
+            /** Unallocated */
+            unallocated: string;
+            /** Fees */
+            fees: string;
+            /** Tds */
+            tds: string;
+            /** Principal */
+            principal: string;
+        };
+        /** BankRow */
+        BankRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id?: string;
+            /** Line */
+            line: number;
+            /** Transaction */
+            transaction: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Booked
+             * Format: date
+             */
+            booked: string;
+            /** Amount */
+            amount: string;
+            /** Narration */
+            narration: string;
+            /** Reference */
+            reference: string;
+            /** Invoice Ref */
+            invoice_ref: string;
+            /** Buyer Ref */
+            buyer_ref: string;
+            /**
+             * Status
+             * @default new
+             * @enum {string}
+             */
+            status: "new" | "duplicate" | "existing" | "conflict" | "missing ID";
+            /**
+             * Confidence
+             * @default unmatched
+             * @enum {string}
+             */
+            confidence: "strong" | "review" | "ambiguous" | "unmatched";
+            /**
+             * Reasons
+             * @default []
+             */
+            reasons: string[];
+            /**
+             * Candidates
+             * @default []
+             */
+            candidates: string[];
+        };
         /** Bill */
         Bill: {
             /** Buyer */
@@ -512,6 +799,82 @@ export interface components {
              */
             detail: string;
         };
+        /** Credit */
+        Credit: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Batch
+             * Format: uuid
+             */
+            batch: string;
+            /** Company */
+            company: string;
+            /** Account */
+            account: string;
+            /** Transaction */
+            transaction: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Booked
+             * Format: date
+             */
+            booked: string;
+            /** Amount */
+            amount: string;
+            /** Line */
+            line: number;
+            /** Confidence */
+            confidence: string;
+            /** Reasons */
+            reasons: string[];
+            /** Candidates */
+            candidates: string[];
+            /** State */
+            state: string;
+            /** Released */
+            released: boolean;
+            /** Splits */
+            splits: {
+                [key: string]: string;
+            };
+            /** Excess */
+            excess: string;
+            /** Approved By */
+            approved_by: string | null;
+            /** Approved At */
+            approved_at: string | null;
+        };
+        /** DailySummary */
+        DailySummary: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Outstanding */
+            outstanding: string;
+            /** Reviews */
+            reviews: number;
+            /** Missed */
+            missed: number;
+            /**
+             * Updated
+             * Format: date-time
+             */
+            updated: string;
+            /** Actions */
+            actions: {
+                [key: string]: number;
+            };
+        };
         /** Decision */
         Decision: {
             /**
@@ -599,9 +962,31 @@ export interface components {
             /** Version */
             version: number;
             position: components["schemas"]["Position"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Members */
+            members: {
+                [key: string]: string;
+            };
+            /** Issue Hold */
+            issue_hold: boolean;
+            /** Related Issues */
+            related_issues: components["schemas"]["IssueEvent"][];
             current: components["schemas"]["Bill"];
             /** History */
             history: components["schemas"]["Review"][];
+        };
+        /** Dismiss */
+        Dismiss: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Version */
+            version: number;
+            /** Reason */
+            reason: string;
         };
         /** Entry */
         Entry: {
@@ -711,6 +1096,145 @@ export interface components {
              */
             request_id: string;
         };
+        /** Issue */
+        Issue: {
+            /** Events */
+            events: components["schemas"]["IssueEvent"][];
+        };
+        /** IssueCommand */
+        IssueCommand: {
+            /**
+             * Invoice
+             * Format: uuid
+             */
+            invoice: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "open" | "assign" | "attach" | "preview" | "acknowledge" | "release";
+            /** Issue */
+            issue?: string | null;
+            /** Reason */
+            reason?: ("Missing invoice" | "Missing signed challan" | "GRN pending" | "PO mismatch" | "Quality dispute" | "Unknown") | null;
+            /**
+             * Scope
+             * @default invoice
+             * @enum {string}
+             */
+            scope: "invoice" | "buyer";
+            /** Assignee */
+            assignee?: string | null;
+            /** Deadline */
+            deadline?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Day */
+            day?: string | null;
+            /** Buyer */
+            buyer?: string | null;
+            /** Bill */
+            bill?: string | null;
+            /** Document */
+            document?: string | null;
+            /** Check */
+            check?: ("Signed challan verified" | "Document verified") | null;
+            /** Decision */
+            decision?: string | null;
+            /** Receiving Reference */
+            receiving_reference?: string | null;
+            /** Accounts Next Step */
+            accounts_next_step?: string | null;
+            /** Mismatch */
+            mismatch?: string | null;
+            /** Finding */
+            finding?: string | null;
+            /** Accepted By */
+            accepted_by?: string | null;
+        };
+        /** IssueEvent */
+        IssueEvent: {
+            /**
+             * Invoice
+             * Format: uuid
+             */
+            invoice: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "open" | "assign" | "attach" | "preview" | "acknowledge" | "release";
+            /** Issue */
+            issue?: string | null;
+            /** Reason */
+            reason?: ("Missing invoice" | "Missing signed challan" | "GRN pending" | "PO mismatch" | "Quality dispute" | "Unknown") | null;
+            /**
+             * Scope
+             * @default invoice
+             * @enum {string}
+             */
+            scope: "invoice" | "buyer";
+            /** Assignee */
+            assignee?: string | null;
+            /** Deadline */
+            deadline?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Day */
+            day?: string | null;
+            /** Buyer */
+            buyer?: string | null;
+            /** Bill */
+            bill?: string | null;
+            /** Document */
+            document?: string | null;
+            /** Check */
+            check?: ("Signed challan verified" | "Document verified") | null;
+            /** Decision */
+            decision?: string | null;
+            /** Receiving Reference */
+            receiving_reference?: string | null;
+            /** Accounts Next Step */
+            accounts_next_step?: string | null;
+            /** Mismatch */
+            mismatch?: string | null;
+            /** Finding */
+            finding?: string | null;
+            /** Accepted By */
+            accepted_by?: string | null;
+            /**
+             * Actor
+             * Format: uuid
+             */
+            actor: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Balance */
+            balance: string;
+        };
         /** Join */
         Join: {
             /** Code */
@@ -730,7 +1254,7 @@ export interface components {
          * Kind
          * @enum {string}
          */
-        Kind: "tds" | "discount" | "credit_note" | "write_off" | "debit_note";
+        Kind: "tds" | "fee" | "discount" | "credit_note" | "write_off" | "debit_note";
         /** Line */
         Line: {
             /** Line */
@@ -760,6 +1284,11 @@ export interface components {
         };
         /** Position */
         Position: {
+            /**
+             * Bank Hold
+             * @default false
+             */
+            bank_hold: boolean;
             /** Draft */
             draft?: string | null;
             /** History */
@@ -793,6 +1322,8 @@ export interface components {
              * @default false
              */
             held: boolean;
+            /** Blockers */
+            blockers: components["schemas"]["Entry"][];
         };
         /** Preview */
         Preview: {
@@ -941,6 +1472,19 @@ export interface components {
              */
             invoice: string;
         };
+        /** Ticket */
+        Ticket: {
+            /**
+             * Key
+             * Format: uuid
+             */
+            key: string;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+        };
         /** Unmatched */
         Unmatched: {
             /**
@@ -973,6 +1517,57 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WorkControl */
+        WorkControl: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "pause" | "resume" | "redrive";
+            /** Reason */
+            reason: string;
+        };
+        /** WorkerStatus */
+        WorkerStatus: {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
+            /** Paused */
+            paused: boolean;
+            /** Lag Seconds */
+            lag_seconds: number;
+            /** Attempts */
+            attempts: number;
+            /** Expires */
+            expires: string | null;
+            /** Dead At */
+            dead_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /**
+             * Due At
+             * Format: date-time
+             */
+            due_at: string;
+            summary: components["schemas"]["DailySummary"] | null;
         };
         twerz__collections__Ref__1: string;
         twerz__collections__Ref__2: string;
@@ -1534,6 +2129,177 @@ export interface operations {
             };
         };
     };
+    read_api_v1_bank_get: {
+        parameters: {
+            query?: {
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_v1_bank_post: {
+        parameters: {
+            query?: {
+                company?: string;
+            };
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commit_api_v1_bank__batch__commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Confirmation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    source_api_v1_bank__batch__get: {
+        parameters: {
+            query?: {
+                preview_only?: boolean;
+            };
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_api_v1_bank__source_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Dismiss"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dismiss"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_api_v1_today_get: {
         parameters: {
             query?: never;
@@ -1574,6 +2340,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Change"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_api_v1_worker_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerStatus"];
+                };
+            };
+        };
+    };
+    control_api_v1_worker_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkControl"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_api_v1_issues_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueEvent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    attach_api_v1_issues_proof_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueEvent"];
+                };
+            };
+        };
+    };
+    ticket_api_v1_issues_ticket__document__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_api_v1_issues_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Ticket"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

@@ -109,7 +109,7 @@ class Invalid(BaseModel):
     errors: list[Problem]
 
 
-def read_csv(raw: bytes) -> tuple[list[str], list[list[str]]]:
+def read_csv(raw: bytes, *, minimum: int = 8) -> tuple[list[str], list[list[str]]]:
     try:
         content = raw.decode("utf-8-sig")
         require(
@@ -118,7 +118,7 @@ def read_csv(raw: bytes) -> tuple[list[str], list[list[str]]]:
         reader = csv.reader(io.StringIO(content, newline=""), strict=True)
         headers = next(reader, [])
         require(
-            8 <= len(headers) <= 32
+            minimum <= len(headers) <= 32
             and len({h.casefold() for h in headers}) == len(headers)
             and all(ID.fullmatch(h) and h == h.strip() for h in headers),
             "Check CSV headings",
@@ -131,7 +131,7 @@ def read_csv(raw: bytes) -> tuple[list[str], list[list[str]]]:
                 "Check column count and cell length",
             )
             rows.append(row)
-        require(bool(rows), "No invoices found")
+        require(bool(rows), "No invoices found" if minimum == 8 else "No credits found")
         return headers, rows
     except (UnicodeError, csv.Error):
         raise ValueError("Choose a UTF-8 CSV file") from None

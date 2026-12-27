@@ -1,6 +1,6 @@
 """Pure projections over one business's ordered facts. No action authorises contact."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -130,8 +130,11 @@ class Ledger:
             (p for p in reversed(self._rows(Promise)) if p.invoice == invoice), None
         )
 
+    def _ordered(self) -> Iterable[Event]:
+        return self.events
+
     def automatic_credits(
-        self, cutoff: date | None = None
+        self, cutoff: date | None = None, *, at_due: bool = False
     ) -> dict[str, tuple[str, int]]:
         """Allocate eligible cash by value date within the promise active at posting.
 
@@ -141,7 +144,7 @@ class Ledger:
         active: dict[str, Promise] = {}
         receipts: dict[ReceiptKey, VerifiedReceipt] = {}
         candidates: list[tuple[date, str, Promise, int]] = []
-        for event in self.events:
+        for event in self._ordered():
             if isinstance(event, Promise):
                 active[event.invoice] = event
             elif isinstance(event, VerifiedReceipt):
@@ -149,7 +152,8 @@ class Ledger:
             elif isinstance(event, Allocation) and event.invoice in active:
                 p = active[event.invoice]
                 r = receipts[event.receipt]
-                if (cutoff and r.value_date > cutoff) or self._reversed(r.key, cutoff):
+                limit = p.due if at_due else cutoff
+                if (limit and r.value_date > limit) or self._reversed(r.key, limit):
                     continue
                 if self._after_promise(r, p):
                     candidates.append(
