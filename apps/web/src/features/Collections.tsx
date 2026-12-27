@@ -37,7 +37,7 @@ export function Collections({ info, role, csrf, reload, credit }: {
   const targets = p.history.filter(e => (action === 'reverse' || proof)
     ? e.invoice === id && e.action === 'receipt' && !p.history.some(r => r.action === 'reverse' && r.target === e.request_id)
       && (!proof || (!e.bank_time && !p.history.some(r => r.action === 'bank_time' && r.target === e.request_id)))
-    : p.open_items.includes(e.request_id) && (action === 'resolve' || e.action === 'claim'))
+    : (!p.blockers.some(b => b.request_id === e.request_id && b.suppressed) || p.correctable?.includes(e.request_id)) && p.open_items.includes(e.request_id) && (action === 'resolve' || e.action === 'claim'))
   const draft = p.history.find(e => e.action === 'prepare' && e.request_id === p.draft && e.invoice === id)
   const [useDraft, setUseDraft] = useState(false)
   const source = credit ? { ...credit, evidence: 'Bank file ' + credit.batch + ' · row ' + credit.line,
@@ -75,7 +75,8 @@ export function Collections({ info, role, csrf, reload, credit }: {
     setError('')
     try {
       if (!navigator.onLine) throw Error('Offline. Reconnect to retry.')
-      const response = await fetch('/api/v1/collections', { method: 'POST', headers: {
+      const correction = body.action === 'resolve' && targets.some(t => t.request_id === body.target && t.suppressed)
+      const response = await fetch('/api/v1/collections' + (correction ? '?correct_opt_out=true' : ''), { method: 'POST', headers: {
         'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       if (response.status === 409) throw Error('Invoice or bank entry changed. Refresh before reviewing again.')
       if (response.status === 422) {
@@ -107,7 +108,7 @@ export function Collections({ info, role, csrf, reload, credit }: {
       {e.action === 'prepare' && <small>{e.request_id === p.draft ? 'Awaiting owner verification' : 'Draft expired or reviewed'}</small>}
       {p.open_items.includes(e.request_id) && <small>Pending review {p.remaining[e.request_id] && rupees(p.remaining[e.request_id])}</small>}
       {BigInt(p.missed[e.request_id] ?? 0) > 0n && <small>Missed on {date(e.day!)} · {rupees(p.missed[e.request_id])}</small>}
-      <small>{e.evidence} · {checked(e.at)} · {e.actor.slice(0, 8)}</small>
+      <small>{e.opt_out_correction && 'False opt-out corrected · '}{e.evidence} · {checked(e.at)} · {e.actor.slice(0, 8)}</small>
     </div>)}
     {role !== 'viewer' && <form onSubmit={event => { event.preventDefault(); submit(new FormData(event.currentTarget)) }}>
       <fieldset hidden={!!review} disabled={!!review}>
@@ -132,7 +133,7 @@ export function Collections({ info, role, csrf, reload, credit }: {
           {action === 'adjust' && <label>Adjustment<select name="kind">{['tds','fee','credit_note','discount','write_off','debit_note'].map(k => <option key={k} value={k}>{k.replace('_',' ')}</option>)}</select></label>}
           {(['resolve','reject','reverse','bank_time'].includes(action) || (action === 'receipt' && targets.length > 0)) && <label>Linked evidence<select name="target" required={action !== 'receipt'}>
             <option value="">{action === 'receipt' ? 'Separate payment' : 'Choose entry'}</option>
-            {targets.map(t => <option key={t.request_id} value={t.request_id}>{t.transaction} {t.day && date(t.day)} {t.evidence} {t.amount && rupees(t.amount)}</option>)}
+            {targets.map(t => <option key={t.request_id} value={t.request_id}>{t.suppressed && 'Correct false stop detection only · '}{t.transaction} {t.day && date(t.day)} {t.evidence} {t.amount && rupees(t.amount)}</option>)}
           </select></label>}
           <label>Evidence or reason<input required maxLength={500} name="evidence" defaultValue={source?.evidence} /></label>
         </div>

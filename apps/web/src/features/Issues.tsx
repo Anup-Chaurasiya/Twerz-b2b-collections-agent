@@ -4,7 +4,7 @@ import type { components } from '../schema'
 import { checked, date, rupees } from './amounts'
 
 type S = components['schemas']
-type Input = S['IssueCommand']
+type Input = S['ReviewCommand']
 type Props = { info: S['Detail'], role: string, csrf: string, reload: () => Promise<unknown> }
 const reasons = ['Missing signed challan', 'Missing invoice', 'GRN pending', 'PO mismatch', 'Quality dispute', 'Unknown']
 const decisions: Record<string, string> = {
@@ -19,13 +19,14 @@ const stages = {
 export function Issues({ info, role, csrf, reload }: Props) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [image, setImage] = useState<{ id: string, url: string }>()
+  const [image, setImage] = useState<{ id: string, url: string, scan?: S['Scan'], scanId?: string, history?: S['ScanReview'][] }>()
+  const url = image?.url
   const [retry, setRetry] = useState<{ payload: string, id: string, file?: File }>()
   useEffect(() => {
-    if (!image) return
+    if (!url) return
     const timer = setTimeout(() => setImage(undefined), 120000)
-    return () => { clearTimeout(timer); URL.revokeObjectURL(image.url) }
-  }, [image])
+    return () => { clearTimeout(timer); URL.revokeObjectURL(url) }
+  }, [url])
 
   async function post(path: string, body: string, file?: File) {
     if (!navigator.onLine) throw Error('Offline. Reconnect and retry.')
@@ -65,7 +66,16 @@ export function Issues({ info, role, csrf, reload }: Props) {
       const upload = data.get('file')
       const file = upload instanceof File ? upload : undefined
       data.delete('file')
-      const fields = { invoice: info.id, version: info.version, action, issue, document, ...Object.fromEntries(data) }
+    const corrections: Record<string, string> = {}
+    if (document && image?.id === document && image.scanId) {
+      for (const field of ['buyer', 'invoice', 'date', 'amount']) {
+        const value = String(data.get('correct-' + field) ?? '').trim()
+        if (value) corrections[field] = value
+        data.delete('correct-' + field)
+      }
+    }
+    const fields = { invoice: info.id, version: info.version, action, issue, document, ...Object.fromEntries(data),
+      ...(document && image?.id === document && image.scanId ? { scan_id: image.scanId, corrections } : {}) }
       const payload = JSON.stringify(fields)
       const id = retry?.payload === payload && retry.file === file ? retry.id : crypto.randomUUID()
       setRetry({ payload, id, file })
@@ -111,7 +121,30 @@ export function Issues({ info, role, csrf, reload }: Props) {
             {event.note && <div>{event.note}</div>}
             <small>{checked(event.at)} · {member(event.actor)} · {rupees(event.balance)} open</small>
             {event.action === 'attach' && edit && <button type="button" onClick={() => view(event.request_id)}>View private proof</button>}
-            {image?.id === event.request_id && <img src={image.url} alt="Private document preview" />}
+            {image?.id === event.request_id && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,16rem),1fr))', gap: '1rem' }}>
+              <img src={image.url} alt="Private document preview" />
+              <div><button type="button" onClick={() => void run(async () => {
+                const ticket = await (await post('/ticket/' + image.id, '{}')).json()
+                const scan = await (await post('/ocr', JSON.stringify(ticket))).json()
+                setImage(current => current?.url === image.url ? { ...current, scan, scanId: ticket.key } : current)
+              })}>Read scan locally</button>
+              <button type="button" onClick={() => void run(async () => {
+                const ticket = await (await post('/ticket/' + image.id, '{}')).json()
+                const history = await (await post('/scan-history', JSON.stringify(ticket))).json()
+                setImage(current => current?.url === image.url ? { ...current, history } : current)
+              })}>View scan reviews</button>
+              {image.history?.length === 0 && <p>No saved scan reviews.</p>}
+              {image.history?.map(h => <details key={h.preview}>
+                <summary>Reviewed scan · {h.original.version} · {member(events.find(e => e.request_id === h.preview)?.actor ?? '')}</summary>
+                {h.original.document.fields.map(f => <p key={f.field}>{f.field} · page {f.source.page}, offset {f.source.start} · <mark>{f.source.quote}</mark></p>)}
+                {Object.entries(h.corrections).map(([field, value]) => <p key={field}>Corrected {field} · {value}</p>)}
+                <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{h.original.source}</pre>
+              </details>)}
+              {image.scan && <><p>Check each field against page 1. Enter corrections before preparing the preview.</p>
+                {image.scan.document.fields.map(f => <p key={f.field}>{f.field} · <mark>{f.source.quote}</mark></p>)}
+                <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{image.scan.source}</pre></>}
+              </div>
+            </div>}
           </div>)}
           {!closed && edit && <>
             {!acknowledged && <details open={!assigned}><summary>{assigned ? 'Reassign issue' : 'Assign issue'}</summary>
@@ -136,6 +169,10 @@ export function Issues({ info, role, csrf, reload }: Props) {
               </form>
             </details>}
             {last.action === 'attach' && <form onSubmit={submit('preview', id, last.request_id)}>
+              {image?.id === last.request_id && image.scan && <fieldset key={image.scanId}>
+                <legend>Scan corrections · leave unchanged fields blank</legend>
+                {['buyer', 'invoice', 'date', 'amount'].map(field => <label key={field}>Corrected {field}<input name={'correct-' + field} maxLength={400}/></label>)}
+              </fieldset>}
               <p>Check the document number, buyer, invoice{challan && ' and signature'}. This preview stays private.</p>
               <label><input type="checkbox" name="check" value={challan ? 'Signed challan verified' : 'Document verified'} required /> Confirm matching {challan ? 'signed challan' : 'document'}</label>
               <label>Proof checks<input name="note" required /></label>

@@ -44,6 +44,12 @@
 .books .flag { color: #94430e; }
 .books details { display: block; margin: 0; border-top: 1px solid #cbd7d3; }
 .books .notice details { padding-top: 1rem; margin-top: 1rem; }
+.books .results { overflow-wrap: anywhere; }
+.books .results h1 { margin: 0; }
+.books .results .actions { border: 0; padding: 0; flex-wrap: wrap; }
+.books .results .totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.books .results .totals strong { display: block; }
+.books .results .entry span:last-child { flex-shrink: 0; max-width: 56%; }
 .books .line span:first-child::before { content: '›'; display: inline-block; margin-right: .5rem; transition: transform .16s; }
 .books .captions span:first-child::before { visibility: hidden; }
 .books details[open] .line span:first-child::before { transform: rotate(90deg); }
@@ -67,12 +73,12 @@
   .access.books, .books .extra { animation: none; }
   .books .line span:first-child::before { transition: none; }
 }
-.books :is(.collections, .issues) fieldset { margin: 1rem 0; padding: 0; min-width: 0; border: 0; }
-.books :is(.collections, .issues) label { display: block; margin: .9rem 0; }
-.books :is(.collections, .issues) :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
+.books :is(.collections, .issues, .reply-review) fieldset { margin: 1rem 0; padding: 0; min-width: 0; border: 0; }
+.books :is(.collections, .issues, .reply-review) label { display: block; margin: .9rem 0; }
+.books :is(.collections, .issues, .reply-review) :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
 .books .issues input[type=checkbox] { width: auto; }
 .books .record { border-top: 1px solid #cbd7d3; padding: .85rem 0; overflow-wrap: anywhere; }
-.books :is(.collections, .issues) { display: block; overflow-wrap: anywhere; margin: 2rem 0; }
+.books :is(.collections, .issues, .reply-review) { display: block; overflow-wrap: anywhere; margin: 2rem 0; }
 .books .issues .case { display: block; border-left: 3px solid #22715a; padding-left: 1rem; margin-bottom: 1rem; }
 .books .issues img { display: block; max-width: 100%; margin-top: 1rem; }
 .books .issues summary { cursor: pointer; padding: .9rem .25rem; font-weight: 600; }
@@ -94,3 +100,14 @@
 .books .bank .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 1rem; }
 .books .bank .totals strong { font: 600 clamp(1.15rem, 4vw, 1.7rem) system-ui; letter-spacing: -.03em; }
 .books .bank .totals span { color: #e4f2ed; }
+
+.books .reply-review textarea { display: block; width: 100%; min-height: 5rem; margin-top: .5rem; padding: .6rem; font: inherit; box-sizing: border-box; }
+.books .reply-review input[type=checkbox] { width: auto; }
+.books .mail { margin-block: 1.4rem; padding: 1rem; border: 1px solid #b9d1c6; border-radius: .8rem; overflow-wrap: anywhere; }
+.books .mail summary { font-weight: 650; cursor: pointer; color: #175f4a; }
+.books .mail fieldset { min-width: 0; margin: 1rem 0; padding: 0; border: none; }
+.books .mail form { grid-template-columns: minmax(0, 1fr); }
+.books .mail-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: 1rem; }
+.books .mail small { display: block; margin-block: .45rem; }
+.books .mail .envelope { background: #f0f7f3; color: #14382c; padding: 1rem; margin-block: 1rem; border-radius: .5rem; }
+.books .reply-review blockquote { margin: 1rem 0; border-left: 3px solid currentColor; padding-inline-start: 1rem; }
