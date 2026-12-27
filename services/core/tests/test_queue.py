@@ -449,10 +449,15 @@ def test_worker_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     from pydantic import ValidationError
 
     monkeypatch.setenv("TWERZ_ENV", "staging")
+    monkeypatch.setenv("TWERZ_DB_NAME", "twerz_staging")
     monkeypatch.setenv("TWERZ_WORKER_PASSWORD", "synthetic-worker-only")
     with pytest.raises(ValidationError):
         WorkerSettings()
     monkeypatch.setenv("TWERZ_WORKER_PASSWORD", "fixture-worker")
+    monkeypatch.setenv("TWERZ_DB_NAME", "twerz_local")
+    with pytest.raises(ValidationError):
+        WorkerSettings()
+    monkeypatch.setenv("TWERZ_DB_NAME", "twerz_staging")
     worker_config = WorkerSettings()
     assert (
         not {"runtime_password", "identity_password", "client_secret"}

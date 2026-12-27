@@ -22,6 +22,7 @@ for args in ("-m unittest discover -s Twerz-Start/reference -v", "Twerz-Start/re
     subprocess.run([sys.executable, "-B", *args.split()], cwd=root, check=True)
 
 run(core, "uv sync --locked")
+run(core / "ocr", "npm ci --ignore-scripts")
 for command in (
     "ruff format --check .",
     "ruff check .",

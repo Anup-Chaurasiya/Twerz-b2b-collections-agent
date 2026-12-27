@@ -1,10 +1,13 @@
 from sqlalchemy import URL, Engine, create_engine
 
-from twerz.config import Admin, Settings, WorkerSettings
+from twerz.config import Admin, MigrationSettings, Settings, WorkerSettings
 
 
 def database(
-    settings: Settings | WorkerSettings, *, size: int = 5, identity: bool = False
+    settings: Settings | WorkerSettings | MigrationSettings,
+    *,
+    size: int = 5,
+    identity: bool = False,
 ) -> Engine:
     options = "-c statement_timeout=3000"
     if isinstance(settings, WorkerSettings):
@@ -12,6 +15,8 @@ def database(
         # contention bounded independently of the CPU/statement budget.
         options = "-c lock_timeout=1500 -c statement_timeout=12000 -c transaction_timeout=25000"
         username, password = "twerz_worker", settings.worker_password
+    elif isinstance(settings, MigrationSettings):
+        username, password = "twerz", settings.db_password
     elif identity:
         username, password = "twerz_identity", settings.identity_password
     elif isinstance(settings, Admin):

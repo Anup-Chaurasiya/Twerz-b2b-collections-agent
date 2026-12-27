@@ -1,0 +1,110 @@
+import { useState } from 'react'
+import type { components } from '../schema'
+import { paise } from './Collections'
+import { rupees } from './amounts'
+
+type S = components['schemas']
+type Props = { info: S['Detail'], csrf: string, reload: () => Promise<unknown> }
+
+export function Review({ info, csrf, reload }: Props) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [draft, setDraft] = useState('')
+  const [selected, select] = useState('')
+  const [suggestion, setSuggestion] = useState<S['Proposal']>()
+  const [retry, setRetry] = useState({ payload: '', key: '' })
+  const [manual, setManual] = useState(false)
+  const { id, version, position } = info
+  const replies = position.blockers.filter(e => e.inbound && e.invoice === id)
+  const source = replies.find(e => e.request_id === selected)
+  const reply = suggestion?.reply
+  async function post(path: string, fields?: object) {
+    if (!navigator.onLine) throw Error('Reconnect before continuing.')
+    const payload = JSON.stringify([path, fields])
+    const key = payload === retry.payload ? retry.key : crypto.randomUUID()
+    if (fields) setRetry({ payload, key })
+    const response = await fetch('/api/v1/' + path, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: fields ? JSON.stringify({ ...fields, invoice: id, version, request_id: key }) : undefined })
+    if (!response.ok) throw Error(response.status === 409 ? 'Refresh and check current facts and holds.' :
+      response.status === 422 ? 'Check the evidence, date and amount.' : 'Review unavailable. Check access or use manual review.')
+    return response.json()
+  }
+  async function run(work: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try { await work() }
+    catch (e) { setError((e as Error).message) }
+    finally { setBusy(false) }
+  }
+  return <section className="reply-review">
+    <h2>Reply review</h2>
+    <p>Logging a reply pauses routine follow-up for this buyer. Only the owner can release the review hold.</p>
+    {error && <p role="alert">{error} <button onClick={() => void reload()}>Refresh</button></p>}
+    <fieldset disabled={busy}>
+      <form onSubmit={event => {
+        event.preventDefault()
+        const evidence = new FormData(event.currentTarget).get('reply')
+        void run(async () => { await post('replies', { evidence, action: 'uncertain' }); await reload() })
+      }}>
+        <label>Buyer reply<textarea required name="reply" maxLength={500} /></label>
+        <button>Log reply and pause buyer</button>
+      </form>
+      <label><input type="checkbox" checked={manual} onChange={e => {
+        setManual(e.target.checked); setSuggestion(undefined); setDraft(''); select('')
+      }} /> Manual review · AI off</label>
+      {replies.map(e => <div key={e.request_id} className="record">
+        <p>{e.suppressed ? 'Opt-out · contact blocked' : 'Pending review'} · {e.evidence}</p>
+        <button type="button" onClick={() => void run(async () => {
+          setSuggestion(undefined); select(e.request_id)
+          if (!manual) setSuggestion(await post('review/' + id + '/' + e.request_id + '?version=' + version))
+        })}>{manual ? 'Review manually' : 'Show local suggestions'}</button>
+      </div>)}
+      {source && <div key={selected + String(!!reply)} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,16rem),1fr))', gap: '1rem', overflowWrap: 'anywhere' }}>
+        <div><h3>Original reply</h3><blockquote>{source.evidence}</blockquote>
+          {reply && <><p>{reply.language} · Confirm {reply.confirm.join(', ')}</p>
+            {reply.findings.map(f => <p key={f.intent}><b>{f.intent}</b> · <mark>{f.source.quote}</mark></p>)}
+            {[reply.amount, reply.when, reply.invoice].map((s,i) => s && <p key={i}><mark>{s.quote}</mark></p>)}</>}
+        </div>
+        <form onSubmit={event => {
+          event.preventDefault()
+          const data = new FormData(event.currentTarget)
+          void run(async () => {
+            const action = String(data.get('decision'))
+            const note = 'Reply ' + selected + ' · ' + String(data.get('reason'))
+            if (action === 'promise' || action === 'claim') {
+              await post('collections?review_id=' + selected, { action, amount: paise(String(data.get('amount'))), day: action === 'promise' ? data.get('date') : null, evidence: note })
+            } else if (action === 'opt_out') {
+              await post('replies?review_id=' + selected, { action: 'uncertain', evidence: 'Do not contact · ' + note })
+            } else await post('issues?review_id=' + selected, { action: 'open', scope: data.get('scope'), reason: action, note })
+            await reload()
+          })
+        }}>
+          <h3>Confirm one finding</h3>
+          <label>Decision<select required name="decision" defaultValue="">
+            <option disabled value="">Select after checking</option>
+            <option value="promise">Record promise</option><option value="claim">Claim for bank verification</option>
+            <option>Quality dispute</option><option>Missing invoice</option><option>Missing signed challan</option><option>Unknown</option>
+            {!source.suppressed && <option value="opt_out">Record opt-out</option>}
+          </select></label>
+          <label>Issue scope<select name="scope"><option value="buyer">Entire buyer</option><option value="invoice">This invoice</option></select></label>
+          <label>Claim or promise (₹)<input name="amount" inputMode="decimal" defaultValue={suggestion?.amount ? rupees(suggestion.amount).replace(/[₹,]/g,'') : ''}/></label>
+          <label>Promise date<input type="date" name="date" defaultValue={suggestion?.day ?? ''}/></label>
+          <label>Confirmation or correction<input required name="reason" maxLength={300}/></label>
+          <button>Record reviewed decision</button>
+          <p>Review each finding. Resolve the temporary hold separately in Collections. Opt-outs stay active.</p>
+        </form>
+      </div>}
+      {!manual && <form onSubmit={e => {
+        e.preventDefault()
+        const lang = new FormData(e.currentTarget).get('language')
+        setDraft('')
+        void run(async () => setDraft(await post('draft/' + id + '?version=' + version + '&language=' + lang)))
+      }}>
+        <label>Draft language<select name="language"><option value="en">English</option><option value="hi">Hindi</option><option value="hi-Latn">Hinglish</option></select></label>
+        <button>Preview balance wording</button>
+        {draft && <p role="status">{draft}</p>}
+      </form>}
+    </fieldset>
+  </section>
+}

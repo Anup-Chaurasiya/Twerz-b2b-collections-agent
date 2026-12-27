@@ -164,3 +164,68 @@ def test_activity_rollback(admin: Engine) -> None:
         )
     assert not cl.get(URL).json()["buyers"][0]["history"]
     assert cl.post(URL, json=body).status_code == 200
+
+
+def test_today_projection_matches_replay(
+    admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uuid import UUID
+
+    import test_access
+    from scale_worker import NOW, seed
+    from test_access import scope
+
+    from twerz.adapters.database import database
+    from twerz.api import create_app
+    from twerz.book_store import balances as preview_balances
+    from twerz.config import Settings
+
+    app = create_app(lambda: NOW)
+    monkeypatch.setattr(test_access, "create_app", lambda: app)
+    cl = client()
+    bid = join(cl, first(admin))
+    seed(admin, cl, bid, 12)
+    runtime = database(Settings())
+    day = business_day(NOW)
+
+    def compare() -> today.Queue:
+        with runtime.begin() as c:
+            scope(c, cl, bid)
+            expected = today.queue(c, UUID(bid), day)
+            assert (
+                today.Queue.model_validate_json(
+                    today.projected(c, UUID(bid), day) or b""
+                )
+                == expected
+            )
+        assert cl.get(URL).json() == expected.model_dump(mode="json")
+        return expected
+
+    with runtime.begin() as c:
+        scope(c, cl, bid)
+        for cutoff, amount in [
+            (date(2040, 12, 14), "240000"),
+            (date(2040, 12, 15), "235000"),
+        ]:
+            balances = preview_balances(c, UUID(bid), "DEMO", cutoff)
+            assert len(balances) == 12
+            assert all(b.principal == amount for _, b in balances.values())
+
+    before = compare()
+    assert all(
+        b.amount == "235000" and b.bills[0].shortfall == 5000 for b in before.buyers
+    )
+    data = (
+        CSV.splitlines()[0]
+        + "\nDEMO,B0,INV0,2040-11-02,2040-12-02,2400.00,2350.00,2040-12-15\n"
+    )
+    commit(cl, upload(cl, data))
+    after = compare()
+    assert after.revision > before.revision
+    assert sum(b.task.action == "promise" for b in after.buyers) == 1
+    other = join(cl, first(admin))
+    with runtime.begin() as c:
+        scope(c, cl, other)
+        assert not c.scalar(
+            text("select count(*) from today_positions where bid=:bid"), {"bid": bid}
+        )

@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from twerz import proof
 from twerz.collections import Journal
 from twerz.identity import digest
+from twerz.intelligence import Scan
 from twerz.ledger import Clock
 from twerz.money import business_day
 
@@ -70,7 +71,23 @@ class IssueCommand(BaseModel, extra="forbid", str_strip_whitespace=True):
     )
 
 
+type Corrections = dict[Literal["buyer", "invoice", "date", "amount"], Evidence]
+
+
+class ReviewCommand(IssueCommand):
+    scan_id: UUID | None = None
+    corrections: Corrections = {}
+
+
+class ScanReview(BaseModel):
+    preview: UUID
+    scan_id: UUID
+    original: Scan
+    corrections: Corrections
+
+
 class IssueEvent(IssueCommand):
+    source_reply: UUID | None = None
     actor: UUID
     at: datetime
     balance: str
@@ -215,6 +232,9 @@ def validate(
 INSERT = text("""insert into issue_events(bid,invoice,issue,request_id,fingerprint,action,entry)
  values(:b,:i,:issue,:key,:fp,:action,cast(:entry as jsonb))""")
 
+SAVE_SCAN = text("""insert into issue_scans(bid,document,event,entry)
+    values(:b,:doc,:key,cast(:entry as jsonb))""")
+
 
 class Ticket(BaseModel):
     key: UUID
@@ -230,6 +250,9 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
         body: IssueCommand,
         data: bytes | None = None,
         identity: tuple[UUID, UUID] | None = None,
+        review_id: UUID | None = None,
+        scan_id: UUID | None = None,
+        corrections: Corrections | None = None,
     ) -> IssueEvent:
         with engine.begin() as c:
             bid = store.scope(c, request)
@@ -246,6 +269,15 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
             fp = digest(
                 body.model_dump_json(exclude=omitted) + sha256(data or b"").hexdigest()
             )
+            if review_id:
+                require(body.action == "open", "Only open issues from review")
+                fp = digest(str(review_id) + fp)
+            if scan_id or corrections:
+                require(
+                    body.action == "preview" and scan_id is not None,
+                    "Choose the scanned proof",
+                )
+                fp = digest(str(scan_id) + json.dumps(corrections, sort_keys=True) + fp)
             prior = c.execute(
                 text(
                     "select actor,fingerprint,entry from issue_events where bid=:b and request_id=:key"
@@ -280,7 +312,12 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
             validate(
                 body, case, business_day(now), {m.id for m in team(c, bid)}, opened
             )
+            if review_id:
+                from twerz.review import evidence
+
+                evidence(c, bid, body.invoice, review_id)
             event = IssueEvent(
+                source_reply=review_id,
                 **body.model_dump(),
                 actor=actor,
                 at=now,
@@ -298,6 +335,31 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
                     "entry": event.model_dump_json(),
                 },
             )
+            if scan_id:
+                raw = c.scalar(
+                    text("""select s.entry from issue_scans s join issue_events g
+                    on (g.bid,g.request_id)=(s.bid,s.event)
+                    where s.bid=:b and s.document=:doc and s.event=:key
+                    and cast(g.entry->>'expires' as timestamptz)>:now"""),
+                    {"b": bid, "doc": body.document, "key": scan_id, "now": now},
+                )
+                if not raw:
+                    raise HTTPException(410, "Reopen and scan the proof before saving")
+                audit = ScanReview(
+                    preview=key,
+                    scan_id=scan_id,
+                    original=Scan.model_validate(raw),
+                    corrections=corrections or {},
+                )
+                c.execute(
+                    SAVE_SCAN,
+                    {
+                        "b": bid,
+                        "doc": body.document,
+                        "key": key,
+                        "entry": audit.model_dump_json(),
+                    },
+                )
             if data is not None:
                 c.execute(
                     text(
@@ -308,8 +370,19 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
             return event
 
     @app.post("/api/v1/issues")
-    def change(request: Request, body: IssueCommand) -> IssueEvent:
-        return write(request, body)
+    def change(
+        request: Request, body: ReviewCommand, review_id: UUID | None = None
+    ) -> IssueEvent:
+        command = IssueCommand.model_validate(
+            body.model_dump(exclude={"scan_id", "corrections"})
+        )
+        return write(
+            request,
+            command,
+            review_id=review_id,
+            scan_id=body.scan_id,
+            corrections=body.corrections,
+        )
 
     @app.post("/api/v1/issues/proof")
     async def attach(request: Request) -> IssueEvent:
@@ -387,3 +460,50 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
                     "Content-Security-Policy": "default-src 'none'; sandbox",
                 },
             )
+
+    from twerz.review import recognize
+
+    def grant(c: Connection, bid: UUID, key: UUID) -> UUID:
+        row = c.execute(
+            text("""select fingerprint,entry->>'expires' as expires from issue_events
+            where bid=:b and actor=books_actor() and action='grant' and request_id=:key
+            and issued_at + interval '2 minutes' > clock_timestamp()"""),
+            {"b": bid, "key": key},
+        ).first()
+        if not row or clock() >= datetime.fromisoformat(row.expires):
+            raise HTTPException(410, "Access expired")
+        return UUID(row.fingerprint)
+
+    @app.post("/api/v1/issues/scan-history")
+    def scan_history(
+        request: Request, ticket: Ticket, response: Response
+    ) -> list[ScanReview]:
+        response.headers["Cache-Control"] = "private, no-store"
+        with engine.begin() as c:
+            bid = store.scope(c, request)
+            grant(c, bid, ticket.key)
+            saved = c.scalar(
+                text("select scan_history(:b,:key)"), {"b": bid, "key": ticket.key}
+            )
+            if saved is None:
+                raise HTTPException(410, "Access expired")
+            return [ScanReview.model_validate(item) for item in saved]
+
+    @app.post("/api/v1/issues/ocr")
+    def ocr(request: Request, ticket: Ticket, response: Response) -> Scan:
+        response.headers["Cache-Control"] = "private, no-store"
+        result = recognize(bytes(read(request, ticket).body))
+        with engine.begin() as c:
+            bid = store.scope(c, request)
+            doc = grant(c, bid, ticket.key)
+            args = {"b": bid, "key": ticket.key, "doc": doc}
+            old = c.scalar(
+                text(
+                    "select entry from issue_scans where bid=:b and event=:key and document=:doc"
+                ),
+                args,
+            )
+            if old:
+                return Scan.model_validate(old)
+            c.execute(SAVE_SCAN, {**args, "entry": result.model_dump_json()})
+        return result

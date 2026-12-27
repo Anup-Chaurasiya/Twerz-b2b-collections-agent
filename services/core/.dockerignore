@@ -2,6 +2,10 @@
 !pyproject.toml
 !uv.lock
 !src/
+!ocr/
+ocr/*
+!ocr/package*.json
+!ocr/read.cjs
 !alembic.ini
 !migrations/
 **/__pycache__/

@@ -82,6 +82,10 @@ class DecisionInput(BaseModel, extra="forbid", str_strip_whitespace=True):
 
 
 class Entry(DecisionInput):
+    opt_out_correction: bool = False
+    inbound: bool = False
+    source_reply: UUID | None = None
+    suppressed: bool = False
     at: datetime
     actor: UUID
     attribution: dict[UUID, tuple[str, str]] = {}
@@ -96,6 +100,7 @@ class Conflict(BaseModel):
 
 
 class Position(BaseModel):
+    correctable: list[UUID] = []
     bank_hold: bool = False
     draft: UUID | None = None
     history: list[Entry]
@@ -205,6 +210,12 @@ class Journal:
         for raw in snapshot.events:
             self.apply(Entry.model_validate_json(raw))
 
+        # Protect unresolved legacy replies without changing committed history.
+        from twerz.intelligence import opt_out
+
+        for key, entry in self.pending.items():
+            if entry.inbound and not entry.suppressed and opt_out(entry.evidence):
+                self.pending[key] = entry.model_copy(update={"suppressed": True})
         self.project()
 
     def project(self) -> None:
@@ -276,6 +287,19 @@ class Journal:
                     e.action != "reject" or self.pending[e.target].action == "claim",
                     "Choose a claim",
                 )
+                target = self.pending[e.target]
+                if e.opt_out_correction:
+                    from twerz.intelligence import false_stop
+
+                    require(
+                        target.suppressed
+                        and target.inbound
+                        and not target.source_reply
+                        and (not new or false_stop(target.evidence)),
+                        "Opt-out remains active",
+                    )
+                else:
+                    require(not target.suppressed, "Opt-out remains active")
                 del self.pending[e.target]
         elif e.action == "promise":
             require(e.day is not None, "Due date required")
@@ -373,6 +397,8 @@ class Journal:
         )
 
     def position(self, i: UUID, day: date) -> Position:
+        from twerz.intelligence import false_stop
+
         history = [e for e in self.entries.values() if i in e.balances]
         p = self.promises.get(i)
         active = [e for e in self.pending.values() if e.invoice == i]
@@ -395,6 +421,14 @@ class Journal:
         ]
         bank_hold = any(j in self.rows and self.related(i, j) for j in self.bank_holds)
         return Position(
+            correctable=[
+                e.request_id
+                for e in active
+                if e.suppressed
+                and e.inbound
+                and not e.source_reply
+                and false_stop(e.evidence)
+            ],
             bank_hold=bank_hold,
             history=history,
             draft=self.drafts[i].request_id if i in self.drafts else None,
@@ -486,7 +520,25 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
         responses={409: {"model": Conflict}},
         response_model=Entry,
     )
-    def write(request: Request, body: DecisionInput) -> Entry | JSONResponse:
+    def write(
+        request: Request,
+        body: DecisionInput,
+        review_id: UUID | None = None,
+        correct_opt_out: bool = False,
+    ) -> Entry | JSONResponse:
+        return record(
+            request, body, review_id=review_id, correct_opt_out=correct_opt_out
+        )
+
+    def record(
+        request: Request,
+        body: DecisionInput,
+        inbound: bool = False,
+        review_id: UUID | None = None,
+        correct_opt_out: bool = False,
+    ) -> Entry | JSONResponse:
+        from twerz.intelligence import opt_out
+
         def conflict(
             code: Literal["stale_version", "key_reused", "bank_conflict"],
         ) -> JSONResponse:
@@ -512,12 +564,22 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
             ):
                 raise HTTPException(422, "Invalid input")
             fp = digest(json.dumps(body.model_dump(mode="json"), sort_keys=True))
+            if correct_opt_out:
+                if body.action != "resolve":
+                    raise HTTPException(422, "Owner resolution required")
+                fp = digest("correct-opt-out/" + fp)
             args = {
                 "bid": bid,
                 "id": body.request_id,
                 "account": body.account,
                 "txn": body.transaction,
             }
+            if review_id:
+                if body.action not in ("promise", "claim") and not inbound:
+                    raise HTTPException(422, "Unsupported review decision")
+                fp = digest(str(review_id) + fp)
+            if inbound:
+                fp = digest("reply-v1" + fp)
             # The tenant lock in scope serializes reservations across both routes.
             replay = c.execute(
                 text("""select actor,fingerprint,receipt from receipt_replays
@@ -583,7 +645,20 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
             )
             if body.version != store.revision(c, bid):
                 return conflict("stale_version")
-            e = Entry(**body.model_dump(), at=clock(), actor=actor)
+            if review_id:
+                from twerz.review import evidence
+
+                evidence(c, bid, body.invoice, review_id)
+            suppressed = inbound and opt_out(body.evidence)
+            e = Entry(
+                **body.model_dump(),
+                at=clock(),
+                actor=actor,
+                inbound=inbound,
+                source_reply=review_id,
+                suppressed=suppressed,
+                opt_out_correction=correct_opt_out,
+            )
             try:
                 require(
                     (body.kind is not None) == (body.action == "adjust")
@@ -635,3 +710,11 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
                 },
             )
             return e
+
+    @app.post("/api/v1/replies", response_model=Entry)
+    def reply(
+        request: Request, body: DecisionInput, review_id: UUID | None = None
+    ) -> Entry | JSONResponse:
+        if body.action != "uncertain":
+            raise HTTPException(422, "Review required")
+        return record(request, body, True, review_id)

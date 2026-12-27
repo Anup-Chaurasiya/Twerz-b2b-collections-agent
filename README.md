@@ -37,6 +37,30 @@ uv run --directory services/core --locked python -m twerz.worker
 npm --prefix apps/web run dev
 ```
 
+## Inspect Results and private case exports
+
+Use a synthetic business and the local API, worker and web commands above. Stop writers and drain workers before upgrading an existing test database. After a backup, run `uv run --directory services/core --locked alembic upgrade 0013` from the application root. This includes the preceding scan and mail migrations. No new settings or services are required.
+
+1. Sign in as owner. Open **Today → Results** or [Results](http://localhost:5173/results). Import a complete snapshot per company. Resolve differences and use books dated today or yesterday in India. A missing or stale invoice hides the combined totals. The report uses the current server cutoff.
+2. Expand **Review opening balances**. Verify all overdue invoices before confirming once. This fixes the group, age, buyer, dispute state and principal. Later imports cannot expand the group. Recovery counts approved principal by value date during the first 30 India dates starting with confirmation, capped per bill and net of linked reversals. Earlier allocations are already in the opening balance.
+3. Check **This week** for Monday through today. The app generates this summary on read. Reversals count on their reversal date and can make a week negative. Follow an invoice to check allocations, promises and issue history. The missed figure records shortfall at the due date, even after a late payment. Current shortfalls and holds may overlap. The issue median runs from opening to release. Imported credits cover bank files only. Unresolved credits also include unmatched manual credits and unapplied receipt amounts.
+4. Expand an invoice and select **Export case**. The background worker builds the archive from the request cutoff. Queued snapshots and ready archives expire seven days from request. The worker retries failed builds after one minute and discards the snapshot after three failures. The original owner can click **Download ZIP** before expiry. Each click requests a single-use two-minute ticket. Extract the ZIP, open `index.html` and compare each file with the SHA-256 digest in `manifest.json`. The manifest checks integrity only. It does not certify authenticity or legal completeness.
+5. Review the missing items and the document contents. Proof labels come from the linked issue. The app preserves original available PNGs. Imported CSVs are represented by invoice records. Export again after a correction or new proof. A previous copy stays unchanged. Download access ends at expiry even if the worker is offline. Restart the worker to clear expired stored copies. Local downloads remain under the recipient’s control.
+
+For rollback, stop the API and worker and run `uv run --directory services/core --locked alembic downgrade 0012` only on an empty Results store. The migration refuses to discard confirmed openings or export history. Use a forward fix on populated databases.
+
+## Try the local email simulator
+
+Use the local setup above with synthetic records. Migration `0012` follows `0011`. To upgrade an existing local test stack, review the migration and back up the database first. From `services/core` run `uv run --locked alembic upgrade 0012`. Stop the app before rollback. `uv run --locked alembic downgrade 0011` refuses to discard mail history. Restore a pre-upgrade test backup separately if the journal has entries.
+
+1. Sign in as owner. Open a fresh outstanding invoice with no holds, active promises or snooze. Expand **Simulated email · owner review**. Enable simulated email for the business. The suggested window is weekdays 09:00–18:00 IST with one submission per buyer in 24 hours. **Disable business email** stops the channel.
+2. Grant balance permission to a unique fictional address such as `accounts@example.test`. A proof also needs document permission and a checked, released issue. The simulator records the immutable proof and review IDs. Private bytes stay in proof storage.
+3. Choose English, Hindi or Hinglish. Try “Hello team, thank you for your time.” The editable courtesy line accepts up to 180 characters from a limited vocabulary. Review the exact server-rendered email. Approval expires 24 hours after preview. Cancel a queued approval before editing it. A new preview invalidates the old approval.
+4. Choose **Approve and queue**, then **Dispatch or reconcile**. Inspect **Thread and local inbox**. If only quiet hours block submission, the open invoice retries at the next window or expiry. Reopen the email panel to resume after leaving. Dispatch requires the approving owner’s live session. The internal task worker never sends email.
+5. Use **Log activity** for an internal note or simulated reply. Linked replies enter the existing reply review flow. Verify a claim against bank evidence separately. Use a fresh synthetic buyer to try the permanent opt-out.
+
+The local and test callback route `POST /api/v1/mail/webhook` additionally requires an owner session, CSRF and an optional process environment secret `TWERZ_FAKE_MAIL_SECRET` of at least 32 characters. Leave it unset to disable callbacks. The simulator supplies `X-Mail-Time` (Unix seconds, within five minutes) and `X-Mail-Signature` (hex HMAC-SHA256 over the selected business UUID, a dot, timestamp, a dot and unmodified request bytes). Use a unique event UUID. See `services/core/tests/test_mail.py` for synthetic examples. No network delivery adapter is installed.
+
 ## Try invoice imports
 
 Use a fresh synthetic business and the [local sign-in guide](docs/ACCESS.md). Invite `accounts@example.test` as an operator. After accepting, open [Invoice imports](http://localhost:5173/imports). Viewers can read confirmed imports and invoices.
@@ -167,3 +191,9 @@ uv run --directory services/core --locked alembic upgrade head
 To test a database outage on a disposable local stack, run `docker compose --env-file .env -f infra/compose.yaml stop db`. Check that `/health/live` still succeeds and `/health/ready` fails on the API. Run `docker compose --env-file .env -f infra/compose.yaml up -d --wait db` and confirm readiness recovers.
 
 Run `docker compose --env-file .env -f infra/compose.yaml down` to stop Compose and preserve the named volume.
+
+## Phase 11 local review
+
+From `services/core`, run `uv sync --locked`, `npm ci --prefix ocr --ignore-scripts` and `uv run --locked alembic upgrade head`. The API uses local suggestions and English/Hindi OCR. No model key is needed. Run `uv run --locked python -m twerz.evaluate --blind tests/fixtures/replies-heldout.jsonl` for synthetic regression scores or add `--disabled` to check abstention.
+
+Migration `0011` stores private OCR results and corrections. On an empty disposable installation, roll back with `uv run --locked alembic downgrade 0010a`. Populated scan history blocks downgrade. Preserve it and use a compatible forward fix. Older application readers cannot parse the new collection and issue events.
