@@ -84,9 +84,74 @@ Migration `0007` adds an append-only collection journal under tenant policies. M
 
 Run `npm.cmd --prefix apps/web run build` and `uv run --directory services/core --locked --with playwright==1.56.0 pytest -qs tests/browser_imports.py --tb=short` with local PostgreSQL and Chrome. The disposable browser run saves A and B under `private/phase07/` before the reversal and late payment.
 
+## Reconcile a synthetic bank file
+
+Use a fresh local business with the synthetic invoice snapshot. Open Today → Reconcile bank file or [Bank](http://localhost:5173/bank). Upload the synthetic `Twerz-Start/fixtures/bank.csv`. The optional kit is local. The same inputs appear in `services/core/tests/test_imports.py` and `test_bank.py`.
+
+Use one account per UTF-8 CSV, up to 1 MiB and 1,000 credit rows. Required headings are `account_ref,external_txn_id,value_date,amount_inr,narration`. Optional headings are `booked_date,reference,invoice_ref,buyer_ref`. Dates use YYYY-MM-DD. Booking defaults to the value date. Amounts must be positive INR with at most two decimal places. Use the bank's stable identifiers consistently, including case. Correct missing IDs, invalid rows and conflicting evidence before confirming. Exact repeats count once.
+
+1. Select the company for a new account. An operator can preview and give the owner the private preview link. The owner confirms the permanent link on first import. For later imports choose the saved link. Changed books require another preview.
+2. Check each source row. Strong suggestions require an invoice plus buyer or claim reference evidence, compatible dates and sufficient balance. Competing evidence goes to review. An amount within 1% of the open balance alone can pause reminders but cannot select a bill. The owner can dismiss an unrelated transfer with a reason while keeping it unmatched.
+3. Verify the source and select a bill. Edit splits within the same company and buyer, link a claim if applicable, then review and approve. Resolve claims separately. Use the approved invoice link for a reasoned reversal or a separate owner-approved fee or TDS adjustment. Only approved cash allocations count toward receipts.
+4. Choose an as-of date in India. Imported gross equals allocated plus unallocated plus reversed. Unallocated includes partial excess. Manual receipts join these totals once the same bank identity is imported. Open principal and deductions cover all invoices in the business. Receipts use value dates, including later approvals. Adjustments and reversals use the India business date of the event.
+
+The existing API and PostgreSQL configuration serve the bank workflow. From `services/core`, run `uv run --locked alembic upgrade head` and `uv run --locked alembic current --check-heads`. Migration `0009` stores immutable source rows and previews under tenant policies. Only owners and operators can open sources. Keep request bodies and bank narration out of logs. Before any bank previews exist, roll back with `uv run --locked alembic downgrade 0008a`. Populated bank history blocks this downgrade. Preserve backups and use a forward correction.
+
+## Inspect internal work
+
+For an existing local PostgreSQL 18 stack, stop API writers and workers and allow leases to drain before upgrading. Run these commands from the repository root. The Compose migrate service also runs setup before Alembic. Keep `TWERZ_WORKER_PASSWORD` separate from runtime, identity and administrator credentials. Setup creates missing roles and leaves existing passwords unchanged.
+
+```sh
+uv run --directory services/core --locked python -m twerz.setup_local
+uv run --directory services/core --locked alembic upgrade head
+uv run --directory services/core --locked python -m twerz.worker
+```
+
+Sign in as owner, open [Today](http://localhost:5173/today) and expand **Daily summary & worker controls**. Import synthetic invoices. The panel refreshes every 15 seconds while open. Pause with a reason, record a hold, then resume. A pending refresh hides old totals. Today continues reading live facts. The summary counts the latest promise per invoice that had a shortfall at its due date. A late receipt can close the task while preserving the miss.
+
+Migration `0010` seeds one refresh per existing business. Phase 10A migration `0010a` schedules a fresh summary and preserves pause, retry and control history. Each relevant outbox event invalidates the projection in the same transaction. Call notes and assignments refresh Today without rebuilding tasks. A worker reads a repeatable PostgreSQL snapshot, closes the read transaction and calculates balances and task priorities. Publication applies only changed tasks, rechecks the lease, active owner and data generation, and commits the summary and audit atomically. Newer facts discard stale calculations without spending a retry. The next scheduled run is India midnight. Recovery catches up to the current day without backfilling skipped reports. No provider calls or buyer contact.
+
+The dedicated worker login claims a 30-second lease. PostgreSQL limits worker transactions to 25 seconds. Errors and expired leases retry after a randomized delay of 2–4, 4–8, 8–16 and 16–32 seconds. After five attempts, review the error, address its cause, enter a reason without personal data and choose **Requeue failed job**. This starts a fresh attempt budget against current books. A paused business still needs **Resume worker**. Inspect the same state via authenticated `GET /api/v1/worker`.
+
+For rollback, stop API writers and workers, drain all leases, retain a verified backup and run `uv run --directory services/core --locked alembic downgrade 0010`. Restore the matching Phase 10 API and worker together. A populated rollback preserves ledger, attempts and control history. Do not downgrade further on a populated system. Restart API processes after restores to discard cached views. Keep restore destinations isolated and workers stopped until queue state has been reviewed.
+
+### Operate Phase 10A
+
+Use either the foreground command above or the optional local Compose profile. The container runs without API or identity credentials. The health check reports aggregate counts and storage only. It exits nonzero on database failure, expired leases, dead letters or active lag above 60 seconds. Route sustained failures to an operator. Check worker process availability separately when no jobs are due. A health probe alone cannot prove the process is running.
+
+```sh
+docker compose --env-file .env -f infra/compose.yaml --profile worker up -d --build worker
+uv run --directory services/core --locked python -m twerz.worker --health
+docker compose --env-file .env -f infra/compose.yaml --profile worker stop worker
+```
+
+The worker has a 1.5 s lock timeout, a 12 s statement timeout and a 25 s transaction limit. API statements retain the 3 s limit. Two worker processes can claim different businesses. Both use the same durable PostgreSQL schedule and retry budget. Monitor refresh duration, lag, expired leases, dead letters and `queue_bytes` over time. The latter includes the queue, attempts, controls, internal tasks, summaries, outbox and their indexes. Track total database size, proof bytes, audit growth, disk space and backup age separately. No automated deletion or retention cutoffs are enabled. Archive immutable history only after an approved retention policy and a tested restore.
+
+Today caches serialized responses per API process for up to 60 seconds, with 64 MiB total, 256 keys and 16 MiB per entry. Each read checks the live session, business, role, India day and PostgreSQL version. Cache misses recheck after building the view. A changed version returns 409 for refresh. Financial writes read the ledger directly. Private proof bytes remain in PostgreSQL under the existing scoped download controls. Use encrypted storage and backups, isolated recovery tests and retention review before any live use.
+
+### Reproduce the Phase 10A drills
+
+Run from `services/core` against a local test cluster with synthetic credentials. Each pytest invocation creates and drops its own test database. Run the restore drill separately with compatible `pg_dump` and `pg_restore` on PATH. It keeps the synthetic dump in memory, verifies a second isolated copy with workers paused, tests populated rollback and upgrade, and rechecks totals after resuming only that copy.
+
+```powershell
+uv run --locked pytest -q
+uv run --locked pytest -qs tests/recovery_worker.py
+uv run --locked pytest -qs tests/scale_worker.py
+$env:TWERZ_COMPARE_BROKER = "1"
+try {
+  uv run --locked --group queue-benchmark pytest -qs tests/scale_worker.py
+} finally {
+  Remove-Item Env:TWERZ_COMPARE_BROKER
+}
+```
+
+The load test seeds synthetic trusted rows directly after one API import. It measures workers at 1,000, 5,000 and 10,000 invoices with partial receipts and prints cumulative database and queue sizes before previews. At 10,000 invoices it measures a cold Today request, three waves of 20 cached reads during 1,000-row import previews and a receipt during planning. It does not measure end-to-end CSV ingestion or hosted network latency. To isolate storage for a single business, run `uv run --locked pytest -qs "tests/scale_worker.py::test_scale[10000]"` in a fresh test invocation.
+
+The optional Docker comparison runs a loopback-only Redis container, an embedded Celery worker and a Beat scheduler. Only an empty wake-up travels through Redis. The same PostgreSQL claim and publish functions handle both paths. The broker adds a scheduling hop and has no role in durability. Keep the default PostgreSQL dispatcher unless a representative workload justifies operating another service.
+
 ## Inspect and stop
 
-Open [service status](http://localhost:5173/status) and select Refresh. Vite forwards `/api` to FastAPI. [Liveness](http://127.0.0.1:8000/health/live) checks the API process. [Readiness](http://127.0.0.1:8000/health/ready) executes `SELECT 1`. Migration head is checked separately. The idle worker logs startup and shutdown to its terminal.
+Open [service status](http://localhost:5173/status) and select Refresh. Vite forwards `/api` to FastAPI. [Liveness](http://127.0.0.1:8000/health/live) checks the API process. [Readiness](http://127.0.0.1:8000/health/ready) executes `SELECT 1`. Migration head is checked separately.
 
 Use only synthetic data. The root `.env` supplies an explicit local environment and disposable password. Set the password before first boot. Changing it later does not rotate the existing volume's password. PostgreSQL binds to 127.0.0.1 port 55432. Other integrations stay disabled. See [identity setup](docs/ACCESS.md) for the explicit local flag and managed identity settings.
 
