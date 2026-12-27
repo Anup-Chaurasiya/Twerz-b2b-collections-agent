@@ -41,6 +41,7 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/today" element={<Access today />} />
         <Route path="/buyers/:buyer" element={<Access today />} />
         <Route path="/imports/:batch?" element={<Access books />} />
+        <Route path="/bank/:source?" element={<Access books />} />
         <Route path="/invoices/:invoice" element={<Access books />} />
         <Route path="/status" element={<Status />} />
       </Routes>

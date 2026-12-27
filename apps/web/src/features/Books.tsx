@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useMatch, useNavigate, useParams } from 'react-router'
+import { Bank } from './Bank'
 import type { components } from '../schema'
 import { checked, date, rupees } from './amounts'
 import { Collections } from './Collections'
+import { Issues } from './Issues'
 import './books.css'
 
 type Schema = components['schemas']
@@ -236,6 +238,7 @@ function Invoice({ business, csrf, id }: Access & { id: string }) {
     </div>
     <p>Issued {date(bill.issued)} · Due {date(bill.due)}</p>
     <p>CSV opening v{info.opening_version} · {date(info.as_of)}<br />Last checked {checked(info.last_checked)}</p>
+    <Issues key={'issues-' + info.id + info.version} info={info} role={business.role} csrf={csrf} reload={query.refetch} />
     <Collections key={info.version} info={info} role={business.role} csrf={csrf} reload={query.refetch} />
     {flagged && <div className="notice">
       <h2>Review difference</h2>
@@ -259,10 +262,12 @@ function Invoice({ business, csrf, id }: Access & { id: string }) {
 
 export function Books(props: Access) {
   const { batch, invoice } = useParams()
+  const bank = useMatch('/bank/:source?')
   return <main className="access books">
     <header><span>VasooliGuard</span><a href="/">Account</a></header>
-    <nav><Link to="/today">Today</Link>{(batch || invoice) && <Link to="/imports">← Imports</Link>} {props.business.name} · {props.business.role}</nav>
-    {invoice ? <Invoice key={invoice} {...props} id={invoice} /> : batch
+    <nav><Link to="/today">Today</Link>{(batch || invoice || bank) && <Link to="/imports">← Imports</Link>}
+      {!bank && props.business.role !== 'viewer' && <Link to="/bank">Bank</Link>} {props.business.name} · {props.business.role}</nav>
+    {bank ? <Bank key={props.business.bid + props.csrf} {...props} /> : invoice ? <Invoice key={invoice} {...props} id={invoice} /> : batch
       ? <Batch bid={props.business.bid} id={batch} /> : <ImportForm {...props} />}
   </main>
 }
