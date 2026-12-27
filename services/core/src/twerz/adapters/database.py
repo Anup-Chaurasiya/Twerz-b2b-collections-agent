@@ -1,19 +1,23 @@
 from sqlalchemy import URL, Engine, create_engine
 
-from twerz.config import Admin, Settings
+from twerz.config import Admin, Settings, WorkerSettings
 
 
-def database(settings: Settings, *, size: int = 5, identity: bool = False) -> Engine:
-    admin = isinstance(settings, Admin)
-    password = (
-        settings.db_password
-        if isinstance(settings, Admin)
-        else settings.runtime_password
-    )
-    username = "twerz" if admin else "twerz_runtime"
-    if identity:
-        username = "twerz_identity"
-        password = settings.identity_password
+def database(
+    settings: Settings | WorkerSettings, *, size: int = 5, identity: bool = False
+) -> Engine:
+    options = "-c statement_timeout=3000"
+    if isinstance(settings, WorkerSettings):
+        # Reads and staged publication can span thousands of rows. Keep
+        # contention bounded independently of the CPU/statement budget.
+        options = "-c lock_timeout=1500 -c statement_timeout=12000 -c transaction_timeout=25000"
+        username, password = "twerz_worker", settings.worker_password
+    elif identity:
+        username, password = "twerz_identity", settings.identity_password
+    elif isinstance(settings, Admin):
+        username, password = "twerz", settings.db_password
+    else:
+        username, password = "twerz_runtime", settings.runtime_password
     return create_engine(
         URL.create(
             "postgresql+psycopg",
@@ -27,5 +31,5 @@ def database(settings: Settings, *, size: int = 5, identity: bool = False) -> En
         max_overflow=0,
         pool_pre_ping=True,
         hide_parameters=True,
-        connect_args={"connect_timeout": 2, "options": "-c statement_timeout=3000"},
+        connect_args={"connect_timeout": 2, "options": options},
     )

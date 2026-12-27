@@ -27,6 +27,30 @@ services:
       TWERZ_INTEGRATIONS: ${TWERZ_INTEGRATIONS:-false}
       TWERZ_IDENTITY_PASSWORD: ${TWERZ_IDENTITY_PASSWORD:-synthetic-identity-only}
       TWERZ_RUNTIME_PASSWORD: ${TWERZ_RUNTIME_PASSWORD:-synthetic-runtime-only}
+      TWERZ_WORKER_PASSWORD: ${TWERZ_WORKER_PASSWORD:-synthetic-worker-only}
     command: ["sh", "-ec", "python -m twerz.setup_local && alembic upgrade head"]
+  worker:
+    profiles: ["worker"]
+    build: ../services/core
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["python", "-B", "-m", "twerz.worker"]
+    environment:
+      TWERZ_ENV: local
+      TWERZ_DB_HOST: db
+      TWERZ_WORKER_PASSWORD: ${TWERZ_WORKER_PASSWORD:-synthetic-worker-only}
+      TWERZ_INTEGRATIONS: "false"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    user: "65534:65534"
+    restart: on-failure:5
+    stop_grace_period: 35s
+    healthcheck:
+      test: ["CMD", "python", "-B", "-m", "twerz.worker", "--health"]
+      interval: 30s
+      timeout: 8s
+      retries: 2
 volumes:
   pgdata:

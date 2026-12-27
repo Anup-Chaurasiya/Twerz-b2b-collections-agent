@@ -4,7 +4,7 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class DatabaseSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="TWERZ_",
         env_file="../../.env",
@@ -16,9 +16,31 @@ class Settings(BaseSettings):
         default="twerz_local", pattern=r"^(twerz_local|twerz_test_[0-9a-f]{32})$"
     )
     db_host: Literal["127.0.0.1", "db"] = "127.0.0.1"
+    integrations: bool = False
+
+    @model_validator(mode="after")
+    def no_integrations(self) -> Self:
+        if self.integrations:
+            raise ValueError("Integrations disabled")
+        return self
+
+
+class WorkerSettings(DatabaseSettings):
+    worker_password: SecretStr = SecretStr("synthetic-worker-only")
+
+    @model_validator(mode="after")
+    def validate_worker(self) -> Self:
+        password = self.worker_password.get_secret_value()
+        if not password.strip() or (
+            self.env not in ("local", "test") and password == "synthetic-worker-only"
+        ):
+            raise ValueError("Worker credentials required")
+        return self
+
+
+class Settings(DatabaseSettings):
     runtime_password: SecretStr = SecretStr("synthetic-runtime-only")
     identity_password: SecretStr = SecretStr("synthetic-identity-only")
-    integrations: bool = False
     local_identity: bool = False
     origin: str = "http://localhost:5173"
     issuer: str = ""
@@ -27,8 +49,6 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_auth(self) -> Self:
-        if self.integrations:
-            raise ValueError("Integrations disabled")
         deployed = self.env not in ("local", "test")
         if deployed and self.local_identity:
             raise ValueError("Local identity forbidden")
@@ -63,3 +83,14 @@ class Settings(BaseSettings):
 
 class Admin(Settings):
     db_password: SecretStr = Field(min_length=1)
+    worker_password: SecretStr = SecretStr("synthetic-worker-only")
+
+    @model_validator(mode="after")
+    def separate_credentials(self) -> Self:
+        if (
+            not self.worker_password.get_secret_value().strip()
+            or self.worker_password
+            in (self.identity_password, self.runtime_password, self.db_password)
+        ):
+            raise ValueError("Separate worker credentials required")
+        return self

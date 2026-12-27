@@ -14,6 +14,7 @@ if __name__ == "__main__":
         for role, password in (
             ("twerz_runtime", s.runtime_password),
             ("twerz_identity", s.identity_password),
+            ("twerz_worker", s.worker_password),
         ):
             if c.scalar(
                 text("select 1 from pg_roles where rolname=:role"), {"role": role}
@@ -34,11 +35,11 @@ if __name__ == "__main__":
             )
         if (
             c.scalar(
-                text("""select count(*) from pg_roles where rolname in ('twerz_runtime','twerz_schema','twerz_identity') and
+                text("""select count(*) from pg_roles where rolname in ('twerz_runtime','twerz_schema','twerz_identity','twerz_worker') and
             not (rolsuper or rolcreatedb or rolcreaterole or rolbypassrls or rolreplication or rolinherit)
             and rolcanlogin=(rolname!='twerz_schema')
             and not exists(select from pg_auth_members where member=pg_roles.oid)""")
             )
-            != 3
+            != 4
         ):
             raise RuntimeError("Unexpected database privileges")
