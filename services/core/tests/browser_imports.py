@@ -180,16 +180,18 @@ def reconciliation(page: Any, origin: str, root: Path, code: str) -> None:
     page.get_by_text("Link account and import", exact=True).click()
     page.get_by_text("For owner review (2)").wait_for()
     for n in (1, 2):
-        row = page.locator(".bank details").filter(has_text=f"DEMO-R{n}").first
-        row.locator("summary").first.click()
+        page.locator(".credit-list button").filter(has_text=f"DEMO-R{n}").click()
+        row = page.locator(".credit-detail")
         row.get_by_text("Review change", exact=True).click()
         row.get_by_text("Verify and approve", exact=True).click()
+        row.get_by_text("Approved allocation").wait_for()
+        page.get_by_text("All credits", exact=True).click()
         page.get_by_text(f"Approved ({n})", exact=True).wait_for()
     page.get_by_text("₹2,20,000", exact=True).wait_for()
     page.get_by_text("₹1,30,000", exact=True).wait_for()
     page.get_by_text("Unmatched (1)", exact=True).wait_for()
-    assert page.locator(".bank section > details").first.bounding_box()["width"] >= 300
-    page.locator("summary").filter(has_text="DEMO-R3").click()
+    assert page.locator(".credit-list button").first.bounding_box()["width"] >= 300
+    page.locator(".credit-list button").filter(has_text="DEMO-R3").click()
     assert page.get_by_label("Verify against invoice").first.input_value() == ""
     assert page.evaluate("document.documentElement.scrollWidth") <= 360
     page.screenshot(path=shots / "review.png", full_page=True, animations="disabled")
@@ -314,7 +316,7 @@ def challan(page: Any, url: str, root: Path) -> None:
     page.get_by_text("Hold released", exact=True).wait_for()
     page.get_by_text("Evidence timeline", exact=True).wait_for()
     assert page.locator(".issues .record").count() == 6
-    assert page.locator(".totals strong").first.inner_text() == "₹30,000"
+    assert page.locator(".case-title .money").inner_text() == "₹30,000"
     assert page.evaluate("document.documentElement.scrollWidth") <= 360
     page.locator(".issues").screenshot(path=shots / "owner.png")
 
@@ -330,7 +332,16 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     def review(
         action: str, evidence: str, amount: str = "", txn: str = "", link: bool = False
     ) -> None:
-        page.get_by_label("Collection action").select_option(action)
+        labels = {
+            "promise": "Record promise",
+            "claim": "Report payment",
+            "receipt": "Verify bank receipt",
+            "resolve": "Resolve hold or claim",
+            "hold": "Place hold",
+            "reverse": "Reverse receipt",
+            "prepare": "Prepare receipt",
+        }
+        page.get_by_role("button", name=labels[action], exact=True).click()
         if amount:
             page.get_by_label("Amount (₹)").fill(amount)
         if action == "promise":
@@ -359,7 +370,7 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
         page.locator(".record").filter(has_text=evidence).first.wait_for()
 
     def balance(value: str) -> None:
-        assert page.locator(".totals strong").first.inner_text() == value
+        assert page.locator(".case-title .money").inner_text() == value
 
     challan(page, urls["C"], root)
     page.goto(urls["C"])
@@ -393,12 +404,12 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
         save("receipt", "Statement A", "100000", "DEMO-R1", True)
     first_receipt = posted.value
     balance("₹1,40,000")
-    page.get_by_text("Buyer on hold", exact=False).wait_for()
-    page.get_by_text("Shortfall ₹0", exact=False).wait_for()
-    assert page.locator(".collections fieldset").bounding_box()["width"] > 280
+    page.locator(".case-meta").get_by_text("Buyer on hold").wait_for()
+    page.locator(".commitment").get_by_text("₹0", exact=True).first.wait_for()
+    assert page.locator(".collections .decision-menu").bounding_box()["width"] > 280
     page.screenshot(path=shots / "A.png", full_page=True)
     save("resolve", "Matched A", link=True)
-    assert not page.get_by_text("Buyer on hold", exact=False).count()
+    assert not page.locator(".case-meta").get_by_text("Buyer on hold").count()
     page.goto(urls["B"])
     review("hold", "Stale tab")
     tab = page.context.new_page()
@@ -411,7 +422,7 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     page = original
     page.get_by_text("Confirm change", exact=True).click()
     page.get_by_role("alert").get_by_text("Refresh").click()
-    page.locator(".totals strong").first.wait_for()
+    page.locator(".case-title .money").wait_for()
     balance("₹50,000")
     assert not page.get_by_text("Missed on", exact=False).count()
     days[0] = 21
@@ -430,17 +441,18 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     page.get_by_text("Confirm import", exact=True).click()
     page.get_by_role("heading", name="Confirmed import").wait_for()
     page.goto(urls["B"])
-    page.get_by_text("Shortfall ₹20,000", exact=False).wait_for()
+    page.locator(".commitment").get_by_text("₹20,000", exact=True).first.wait_for()
     balance("₹50,000")
     page.screenshot(path=shots / "B.png", full_page=True)
     save("receipt", "Late B", "20000", "DEMO-LATE")
     balance("₹30,000")
-    page.get_by_text("Shortfall ₹0", exact=False).wait_for()
+    page.locator(".commitment").get_by_text("₹0", exact=True).first.wait_for()
     page.get_by_text("Missed on", exact=False).filter(
         has_text="₹20,000"
     ).first.wait_for()
     page.goto(origin + "/today")
-    page.get_by_text("Unmatched bank credits (0)").click()
+    page.get_by_text("Manual bank entries").click()
+    page.get_by_text("Unmatched bank credits (0)").wait_for()
     page.get_by_label("Bank account reference").fill("Test account")
     page.get_by_label("Bank transaction ID").fill("DEMO-R3")
     page.get_by_label("Credit amount").fill("30000")
@@ -453,11 +465,11 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     page.get_by_text("₹30,000 · DEMO-R3", exact=True).wait_for()
     page.goto(urls["C"])
     balance("₹30,000")
-    assert not page.get_by_text("Buyer on hold", exact=False).count()
+    assert not page.locator(".case-meta").get_by_text("Buyer on hold").count()
     page.goto(urls["A"])
     save("reverse", "Bank reversal R1", link=True)
     balance("₹2,40,000")
-    page.get_by_text("Buyer on hold", exact=False).wait_for()
+    page.locator(".case-meta").get_by_text("Buyer on hold").wait_for()
     page.get_by_text("Pending review ₹1,00,000", exact=True).wait_for()
     # The original identity remains consumed even after reversal.
     replay = page.request.post(
@@ -482,7 +494,7 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     }
     # Independent same-day proof and draft check after both balances are asserted.
     page.goto(urls["C"])
-    page.get_by_label("Collection action").select_option("promise")
+    page.get_by_role("button", name="Record promise").click()
     page.get_by_label("Amount (₹)").fill("10000")
     page.get_by_label("Promise date").fill("2026-12-21")
     page.get_by_label("Evidence or reason").fill("Monday C")
@@ -493,7 +505,6 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     page.goto(urls["B"])
     save("hold", "Unrelated review")
     page.goto(urls["C"])
-    page.get_by_label("Collection action").select_option("receipt")
     page.get_by_text("Load prepared receipt", exact=True).click()
     assert page.get_by_label("Bank transaction ID").input_value() == "DEMO-C"
     page.get_by_label("Evidence or reason").fill("Verified C")
@@ -501,16 +512,16 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     page.get_by_text("Verify and approve", exact=True).click()
     page.locator(".record").filter(has_text="Verified C").wait_for()
     balance("₹20,000")
-    page.get_by_text("Shortfall ₹10,000", exact=False).wait_for()
+    page.locator(".commitment").get_by_text("₹10,000", exact=True).first.wait_for()
     days[0] = 22
-    page.get_by_label("Collection action").select_option("bank_time")
+    page.get_by_role("button", name="Confirm bank time").click()
     page.get_by_label("Linked evidence").select_option(index=1)
     page.get_by_label("Verified bank time").fill("16:00:00")
     page.get_by_label("Evidence or reason").fill("Timed bank evidence")
     page.get_by_text("Review change", exact=True).click()
     page.get_by_text("Confirm change", exact=True).click()
     page.locator(".record").filter(has_text="Timed bank evidence").wait_for()
-    page.get_by_text("Shortfall ₹0", exact=False).wait_for()
+    page.locator(".commitment").get_by_text("₹0", exact=True).first.wait_for()
     balance("₹20,000")
 
     save("hold", "Check delivery")
