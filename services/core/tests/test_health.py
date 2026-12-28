@@ -24,6 +24,17 @@ def test_postgres() -> None:
         assert response.json() == {"status": "ready"}
 
 
+def test_deployed_readiness_at_migration_head(
+    admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Exercise the deployed schema check using only the disposable local pool.
+    settings = Settings()
+    monkeypatch.setattr("twerz.api.Settings", lambda: settings)
+    with TestClient(create_app()) as client:
+        monkeypatch.setattr(settings, "env", "staging")
+        assert client.get("/health/ready").status_code == 200
+
+
 def test_outage(monkeypatch: pytest.MonkeyPatch) -> None:
     def offline(self: Engine) -> None:
         raise OperationalError(None, None, Exception("private detail"))
