@@ -1,18 +1,13 @@
 .access.today {
-  max-width: 45rem;
-  margin: 0 auto 4rem;
-  padding: 0 5vw;
   font-variant-numeric: tabular-nums;
 }
-.today header, .today nav, .today .line, .today .tools {
+.today .line, .today .tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: .35rem 1rem;
 }
-.access.today header { padding: 1rem 0; margin: 0 0 1.2rem; border-bottom: 1px solid #cedbd6; }
-.today nav { font: .94rem system-ui; letter-spacing: normal; }
 .today a { display: inline-block; padding: .75rem 0; text-underline-offset: .18em; }
 .today .language { background: transparent; color: #165447; min-width: 0; text-decoration: underline; }
 .today h1 { font-size: 2rem; }
