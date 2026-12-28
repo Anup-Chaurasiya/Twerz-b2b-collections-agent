@@ -56,3 +56,22 @@ def isolated_db() -> Iterator[None]:
         finally:
             c.exec_driver_sql(f"drop database {name} with (force)")
     engine.dispose()
+
+
+@pytest.fixture
+def bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    from moto import mock_aws
+
+    from twerz import objects
+
+    with mock_aws():
+        for k, v in {
+            "BUCKET": "fictional-source",
+            "OBJECT_ENDPOINT": "https://s3.amazonaws.com",
+            "OBJECT_KEY": "testing",
+            "OBJECT_SECRET": "testing",
+            "REGION": "us-east-1",
+        }.items():
+            monkeypatch.setenv("TWERZ_" + k, v)
+        objects.client().create_bucket(Bucket="fictional-source")
+        yield
