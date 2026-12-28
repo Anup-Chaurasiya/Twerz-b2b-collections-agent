@@ -14,6 +14,7 @@ from mcp import types as mcp
 from sqlalchemy import Connection, Engine, text
 
 from twerz import book_store as store
+from twerz import objects
 from twerz.collections import Journal
 from twerz.intelligence import (
     Fake,
@@ -186,6 +187,7 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
     def review(request: Request, invoice: UUID, key: UUID, version: int) -> Proposal:
         with engine.begin() as c:
             bid = store.scope(c, request)
+            objects.require(bid, "REVIEW")
             actor = c.scalar(text("select books_actor()"))
             source = evidence(c, bid, invoice, key)
             if version != store.revision(c, bid):
@@ -208,6 +210,7 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
 
         with engine.begin() as c:
             bid = store.scope(c, request)
+            objects.require(bid, "REVIEW")
             j = Journal.load(c, bid)
             if invoice not in j.rows:
                 raise HTTPException(404, "Invoice unavailable")

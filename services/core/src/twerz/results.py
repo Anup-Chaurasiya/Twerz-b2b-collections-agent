@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from twerz import bank, book_store, issues, today
+from twerz import bank, book_store, issues, objects, today
 from twerz.collections import Journal, unmatched
 from twerz.ledger import Clock
 from twerz.money import business_day
@@ -407,33 +407,69 @@ def build_one(engine: Engine, clock: Clock) -> bool:
     # Commit retention independently of the next archive.
     with engine.begin() as c:
         c.execute(text("select expire_packages(:t)"), {"t": clock()})
-    # SKIP LOCKED keeps concurrent workers separate. A crash rolls back the claim.
+        cleanup = c.execute(
+            text("""update object_cleanup set retry_at=:now + interval '2 minutes'
+                where (bid,id) in (select bid,id from object_cleanup where failures<3
+                and (retry_at is null or retry_at<=:now) order by bid,id
+                limit 1 for update skip locked) returning bid,id,ref,failures"""),
+            {"now": clock()},
+        ).all()
+    for item in cleanup:
+        try:
+            objects.remove(item.bid, bytes(item.ref))
+        except objects.Unavailable:
+            with engine.begin() as c:
+                c.execute(
+                    text("""update object_cleanup set failures=failures+1
+                        where bid=:b and id=:k and failures=:n"""),
+                    {"b": item.bid, "k": item.id, "n": item.failures},
+                )
+            print("Export cleanup failed", flush=True)
+            continue
+        with engine.begin() as c:
+            c.execute(
+                text("delete from object_cleanup where bid=:b and id=:k"),
+                {"b": item.bid, "k": item.id},
+            )
     with engine.begin() as c:
-        job = c.execute(text("select * from next_package(:t)"), {"t": clock()}).first()
+        now = clock()
+        job = c.execute(text("select * from next_package(:t)"), {"t": now}).first()
         if not job:
             return False
         params = {"b": job.business, "k": job.job}
+        token = c.scalar(text("select reserve_export(:b,:k,:t)"), dict(params, t=now))
+        if not objects.allowed(job.business):
+            return False
+        files = c.execute(text("select * from package_files(:b,:k)"), params).all()
+    # A crashed attempt becomes claimable after two minutes. A stale token cannot publish.
+    data = None
+    try:
+        docs = {
+            r.doc: objects.get(job.business, "proofs", bytes(r.content)) for r in files
+        }
+        reviews = {str(r.doc): r.corrections for r in files}
+        data = objects.put(
+            job.business,
+            "exports",
+            job.job,
+            archive(dict(job.payload, scan_reviews=reviews), docs),
+        )
+    except (ValueError, KeyError, TypeError, OverflowError, OSError):
+        pass
+    with engine.begin() as c:
+        if not objects.allowed(job.business) or not c.scalar(
+            text("select resume_export(:b,:k,:token)"), dict(params, token=token)
+        ):
+            return False
         try:
-            # Keep the claim lock while rolling back a failed read or write.
             with c.begin_nested():
-                docs = {}
-                reviews = {}
-                for r in c.execute(text("select * from package_files(:b,:k)"), params):
-                    docs[r.doc] = bytes(r.content)
-                    reviews[str(r.doc)] = r.corrections
-                data = archive(dict(job.payload, scan_reviews=reviews), docs)
+                if data is None:
+                    raise ValueError()
                 c.execute(
                     text("select finish_package(:b,:k,:data,:t)"),
                     dict(params, data=data, t=clock()),
                 )
-        except (
-            SQLAlchemyError,
-            ValueError,
-            KeyError,
-            TypeError,
-            OverflowError,
-            OSError,
-        ):
+        except (SQLAlchemyError, ValueError):
             c.execute(text("select retry_package(:b,:k,:t)"), dict(params, t=clock()))
         return True
 
@@ -444,11 +480,13 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
         response.headers["Cache-Control"] = "private, no-store"
         with engine.begin() as c:
             b = bank.scope(c, request, write=False, owner=True)
+            objects.require(b)
             return overview(c, b, clock())
 
     def submit(request: Request, body: ConfirmResults | ExportRequest) -> UUID:
         with engine.begin() as c:
             b = bank.scope(c, request, owner=True)
+            objects.require(b)
             if b != body.business:
                 raise HTTPException(403, "Business changed")
             now = clock()
@@ -525,6 +563,7 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
     def ticket(request: Request, package: UUID) -> DownloadKey:
         with engine.begin() as c:
             b = bank.scope(c, request, owner=True)
+            objects.require(b)
             key = uuid4()
             now = clock()
             ok = c.scalar(
@@ -546,14 +585,26 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
     def download(request: Request, body: DownloadKey) -> Response:
         with engine.begin() as c:
             b = bank.scope(c, request, owner=True)
+            objects.require(b)
             data = c.scalar(
-                text("select download_package(:b,:k,:t)"),
+                text("select preview_export(:b,:k,:t)"),
                 {"b": b, "k": body.key, "t": clock()},
             )
             if not data:
                 raise HTTPException(404, "Unavailable")
+        content = objects.get(b, "exports", bytes(data))
+        with engine.begin() as c:
+            if bank.scope(c, request, owner=True) != b:
+                raise HTTPException(403, "Access changed")
+            objects.require(b)
+            current = c.scalar(
+                text("select download_package(:b,:k,:t)"),
+                {"b": b, "k": body.key, "t": clock()},
+            )
+            if not current or bytes(current) != bytes(data):
+                raise HTTPException(404, "Unavailable")
             return Response(
-                bytes(data),
+                content,
                 media_type="application/zip",
                 headers={
                     "Cache-Control": "private, no-store",

@@ -13,7 +13,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from twerz import book_store, issues, results
+from twerz import book_store, issues, objects, results
 from twerz.adapters.database import database
 from twerz.collections import Journal, JournalSnapshot
 from twerz.config import WorkerSettings
@@ -128,14 +128,20 @@ def process(
 
 
 def main() -> None:
-    engine = database(WorkerSettings(), size=1)
+    settings = WorkerSettings()
+    objects.validate(settings.env)
+    objects.configure_flags(settings.env)
+    engine = database(settings, size=1)
     if sys.argv[1:] == ["--health"]:
         try:
             with engine.connect() as c:
                 health = dict(
                     c.execute(text("select * from queue_health()")).mappings().one()
                 )
-        except SQLAlchemyError:
+                health["dead"] += c.scalar(
+                    text("select count(*) from object_cleanup where failures>=3")
+                )
+        except (SQLAlchemyError, objects.Unavailable):
             print('{"error":"database_unavailable"}')
             raise SystemExit(1) from None
         finally:
@@ -166,7 +172,7 @@ def main() -> None:
     while not stopped.is_set():
         try:
             exported = results.build_one(engine, lambda: datetime.now(UTC))
-        except SQLAlchemyError:
+        except (SQLAlchemyError, objects.Unavailable):
             # A rolled-back export must not block the regular internal queue.
             print("Export transaction unavailable", flush=True)
             exported = False
@@ -189,7 +195,7 @@ def main() -> None:
                 )
             elif not exported:
                 stopped.wait(0.5)
-        except SQLAlchemyError:
+        except (SQLAlchemyError, objects.Unavailable):
             print("Worker database unavailable", flush=True)
             stopped.wait(5)
     engine.dispose()
