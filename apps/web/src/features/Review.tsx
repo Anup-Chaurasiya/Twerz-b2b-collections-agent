@@ -4,16 +4,17 @@ import { paise } from './Collections'
 import { rupees } from './amounts'
 
 type S = components['schemas']
-type Props = { info: S['Detail'], csrf: string, reload: () => Promise<unknown> }
+type Props = { enabled?: boolean, info: S['Detail'], csrf: string, reload: () => Promise<unknown> }
 
-export function Review({ info, csrf, reload }: Props) {
+export function Review({ info, csrf, reload, enabled = false }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [draft, setDraft] = useState('')
   const [selected, select] = useState('')
   const [suggestion, setSuggestion] = useState<S['Proposal']>()
   const [retry, setRetry] = useState({ payload: '', key: '' })
-  const [manual, setManual] = useState(false)
+  const [optOut, setManual] = useState(false)
+  const manual = !enabled || optOut
   const { id, version, position } = info
   const replies = position.blockers.filter(e => e.inbound && e.invoice === id)
   const source = replies.find(e => e.request_id === selected)
@@ -50,9 +51,9 @@ export function Review({ info, csrf, reload }: Props) {
         <label>Buyer reply<textarea required name="reply" maxLength={500} /></label>
         <button>Log reply and pause buyer</button>
       </form>
-      <label><input type="checkbox" checked={manual} onChange={e => {
+      {enabled && <label><input type="checkbox" checked={manual} onChange={e => {
         setManual(e.target.checked); setSuggestion(undefined); setDraft(''); select('')
-      }} /> Manual review · AI off</label>
+      }} /> Manual review · AI off</label>}
       {replies.map(e => <div key={e.request_id} className="record">
         <p>{e.suppressed ? 'Opt-out · contact blocked' : 'Pending review'} · {e.evidence}</p>
         <button type="button" onClick={() => void run(async () => {

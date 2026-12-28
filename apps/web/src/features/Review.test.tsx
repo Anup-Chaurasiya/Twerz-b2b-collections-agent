@@ -9,11 +9,19 @@ const info = { id: 'bill', version: 4, position: { blockers: [{
   invoice: 'bill', request_id: 'reply', inbound: true, evidence: 'Paid part today. We dispute the rest.',
 }] } } as components['schemas']['Detail']
 
+it('keeps manual holds available with suggestions disabled', () => {
+  render(<Review csrf="test" info={info} reload={vi.fn()} />)
+  expect(screen.getByText('Log reply and pause buyer')).toBeTruthy()
+  expect(screen.getByText('Review manually')).toBeTruthy()
+  expect(screen.queryByText('Show local suggestions')).toBeNull()
+  expect(screen.queryByText('Preview balance wording')).toBeNull()
+})
+
 it('lets a reviewer record a dispute without a provider and retry a lost result', async () => {
   const send = vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce(Response.json({}))
   vi.stubGlobal('fetch', send)
   const reload = vi.fn().mockResolvedValue(undefined)
-  render(<Review csrf="test" info={info} reload={reload} />)
+  render(<Review enabled csrf="test" info={info} reload={reload} />)
   fireEvent.click(screen.getByLabelText(/AI off/))
   fireEvent.click(screen.getByText('Review manually'))
   fireEvent.change(await screen.findByLabelText('Decision'), { target: { value: 'Quality dispute' } })

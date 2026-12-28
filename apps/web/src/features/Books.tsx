@@ -241,8 +241,8 @@ function Invoice({ business, csrf, id }: Access & { id: string }) {
     </div>
     <p>Issued {date(bill.issued)} · Due {date(bill.due)}</p>
     <p>CSV opening v{info.opening_version} · {date(info.as_of)}<br />Last checked {checked(info.last_checked)}</p>
-    {business.role === 'owner' && <Mail key={'mail-' + info.id + info.version} invoice={info.id} version={info.version} csrf={csrf} reload={query.refetch} />}
-    {business.role !== 'viewer' && <Review key={'review-' + info.id + info.version} info={info} csrf={csrf} reload={query.refetch} />}
+    {business.simulated_mail && business.role === 'owner' && <Mail key={'mail-' + info.id + info.version} invoice={info.id} version={info.version} csrf={csrf} reload={query.refetch} />}
+    {business.role !== 'viewer' && <Review enabled={business.review_enabled} key={'review-' + business.review_enabled + info.id + info.version} info={info} csrf={csrf} reload={query.refetch} />}
     <Issues key={'issues-' + info.id + info.version} info={info} role={business.role} csrf={csrf} reload={query.refetch} />
     <Collections key={info.version} info={info} role={business.role} csrf={csrf} reload={query.refetch} />
     {flagged && <div className="notice">
@@ -273,9 +273,9 @@ export function Books(props: Access) {
     <header><span>VasooliGuard</span><a href="/">Account</a></header>
     <nav><Link to="/today">Today</Link>{(batch || invoice || bank) && <Link to="/imports">← Imports</Link>}
       {results && <Link to="/imports">Imports</Link>}
-      {!results && props.business.role === 'owner' && <Link to="/results">Results</Link>}
+      {!results && props.business.results_enabled && props.business.role === 'owner' && <Link to="/results">Results</Link>}
       {!bank && props.business.role !== 'viewer' && <Link to="/bank">Bank</Link>} {props.business.name} · {props.business.role}</nav>
-    {results ? <Results key={props.business.bid + props.csrf} bid={props.business.bid} csrf={props.csrf} /> : bank ? <Bank key={props.business.bid + props.csrf} {...props} /> : invoice ? <Invoice key={invoice} {...props} id={invoice} /> : batch
+    {results ? props.business.results_enabled && props.business.role === "owner" && <Results key={props.business.bid + props.csrf} bid={props.business.bid} csrf={props.csrf} /> : bank ? <Bank key={props.business.bid + props.csrf} {...props} /> : invoice ? <Invoice key={invoice} {...props} id={invoice} /> : batch
       ? <Batch bid={props.business.bid} id={batch} /> : <ImportForm {...props} />}
   </main>
 }
