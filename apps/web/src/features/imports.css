@@ -1,0 +1,91 @@
+.imports .import-steps {
+  display: flex;
+  align-items: center;
+  margin: 0 0 28px;
+  padding: 0 0 20px;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.imports > a + .import-steps { margin-top: 20px; }
+.import-steps li { display: flex; align-items: center; gap: 8px; }
+.import-steps li:not(:last-child) { flex: 1; }
+.import-steps li:not(:last-child)::after { content: ""; height: 1px; background: var(--line); flex: 1; margin: 0 16px 0 8px; }
+.import-steps span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--wash);
+  font-size: 13px;
+}
+.import-steps .reached { color: var(--green); }
+.import-steps .reached span { background: var(--green); color: white; }
+.imports h1 { margin: 0; letter-spacing: -.04em; }
+.imports h1:focus { outline: none; }
+.imports .guide-label { margin-bottom: 12px; }
+.import-intro { display: grid; gap: 24px; align-items: center; }
+.import-intro > * { min-width: 0; }
+.import-intro p { margin: 10px 0 20px; max-width: 46ch; }
+.import-intro aside { background: var(--wash); border-radius: 12px; padding: clamp(16px, 2vw, 24px); }
+.import-intro aside h2 { font-size: 16px; margin: 0 0 12px; }
+.import-intro code { font: 14px/1.6 Consolas, monospace; user-select: all; }
+.import-intro aside p { font-size: 14px; margin: 12px 0 0; }
+.import-intro aside a { display: inline-flex; align-items: center; min-height: 44px; color: var(--green); font-weight: 600; }
+.imports .pick-file {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 20px;
+  background: var(--green);
+  color: white;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.pick-file:hover { background: #005341; }
+.pick-file:focus-within { outline: 3px solid var(--green); outline-offset: 3px; }
+.imports .pick-file input[type=file] { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.imports small { font-weight: 400; font-size: 13px; color: var(--muted); }
+.imports #file-limit { margin-top: 10px; }
+.imports .history { margin-top: 28px; border-top: 1px solid var(--line); }
+.imports .history h2 { margin: 24px 0 12px; }
+.imports .history p { margin: 0; }
+.imports .history .entry { min-height: 0; justify-items: normal; }
+.imports .history .entry span:last-child { flex-shrink: 0; max-width: 55%; }
+.imports .mapping { gap: 16px 24px; margin: 20px 0; }
+.imports .mapping select { padding: 10px 12px; min-height: 44px; border-color: #819690; }
+.imports .mapping [aria-invalid=true] { border-color: #a63624; }
+.imports .mapping small { color: #952d1e; }
+.import-errors ul { max-height: 13rem; overflow: auto; margin-bottom: 0; padding-left: 20px; }
+.imports .notice button { display: block; margin-top: 8px; border-color: currentColor; }
+.imports .actions { margin-bottom: 0; padding-bottom: 0; }
+.imports .secondary { text-decoration: none; color: var(--green); border: 1px solid var(--line); }
+.imports .secondary:hover { background: var(--wash); }
+.imports .totals { background: var(--rail); border-radius: 12px; margin: 18px 0; }
+.imports .totals strong { font-size: clamp(21px, 2.4vw, 30px); letter-spacing: -.025em; }
+.books.imports details { display: block; margin: 0; border-color: var(--line); }
+.imports .line { padding: 10px 8px; }
+.imports .line small { margin-left: 14px; }
+.imports .row-state { justify-self: start; padding: 4px 10px; background: var(--wash); color: var(--green); border-radius: 6px; font-size: 13px; font-weight: 600; }
+.imports :is(.duplicate, .missing, .difference) { background: #fff3e5; color: #884010; }
+.imports .extra { padding-left: 22px; }
+.imports .extra a { padding: 12px 0; }
+@media (min-width: 70rem) {
+  .import-intro { grid-template-columns: 1fr 1fr; gap: 48px; }
+}
+@media (max-width: 42rem) {
+  .imports .import-steps { font-size: 13px; justify-content: space-between; margin-bottom: 20px; padding-bottom: 16px; }
+  .imports .import-steps li { flex: none; flex-direction: column; gap: 4px; }
+  .imports .import-steps li::after { display: none; }
+  .imports .mapping { grid-template-columns: minmax(0, 1fr); }
+  .imports .line { padding-inline: 0; }
+  .imports .row-state { justify-self: end; }
+  .imports .totals { padding: 16px; gap: 12px; }
+  .imports .totals strong { margin-top: 2px; }
+  .imports .line small { margin-left: 0; }
+}
