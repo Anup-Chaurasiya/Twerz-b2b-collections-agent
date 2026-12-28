@@ -3,7 +3,7 @@ import subprocess
 import sys
 
 
-def test_shutdown(isolated_db: None) -> None:
+def test_shutdown(empty_worker_db: None) -> None:
     if sys.platform == "win32":
         flags = subprocess.CREATE_NEW_PROCESS_GROUP
         shutdown = signal.CTRL_BREAK_EVENT
