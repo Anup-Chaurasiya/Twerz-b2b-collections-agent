@@ -1,0 +1,52 @@
+.case-part { container-type: inline-size; }
+.books .case-part :is(.issues,.reply-review) { margin: 0; }
+.books .case-part :is(.issues,.reply-review) > h2 { margin: 0 0 12px; }
+.books .case-part .mail { padding: 0; border: 0; }
+.case-part .mail > summary { font-size: 17px; line-height: 1.4; padding-block: 10px; }
+.case-part :is(.issues,.reply-review) :is(button,summary) { min-height: 44px; white-space: normal; }
+.case-part :is(.issues,.reply-review) :is(input,select,textarea) { max-width: 100%; }
+.case-part .reply-review textarea { border: 1px solid #85968e; border-radius: 7px; resize: vertical; }
+.case-part .reply-review blockquote { white-space: pre-wrap; color: var(--green-dark); font-size: 18px; }
+.books .issues .case { margin: 18px 0; padding: 0; border: none; }
+.issue-title {
+  display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between;
+  gap: 8px; padding-block: 8px 18px; border-bottom: 1px solid var(--line);
+}
+.issue-title h3, .issue-title p { margin: 0; }
+.issue-title b { color: var(--green-dark); font-size: 14px; }
+.issue-title p, .proof-task p, .reply-review p, .proof-log small { color: var(--muted); line-height: 1.5; }
+.case-columns { display: grid; gap: clamp(18px,3cqi,40px); grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; margin-top: 20px; }
+.case-columns > *, .case-columns form { min-width: 0; }
+.case-columns h4, .case-columns h3, .proof-log h4 { margin: 0 0 12px; font-size: 18px; letter-spacing: -.025em; }
+.proof-task,.reply-check > div { background: var(--paper); padding: clamp(14px,2cqi,24px); border-radius: var(--curve); }
+.books .case-part :is(.issues,.reply-review) form { gap: 12px; margin: 14px 0; grid-template-columns: minmax(0,1fr); }
+.books .case-part :is(.issues,.reply-review) form > :is(label,p,h3) { margin: 0; }
+.books .case-part :is(.issues,.reply-review) form > button { justify-self: start; }
+.books .proof-task form { padding: 0; }
+.books .issues details { display: block; margin: 0; }
+.books .issues summary { padding: 11px 0; box-sizing: border-box; }
+.books .case-part .reply-review .reply-check form { margin: 0; }
+.books .case-part .reply-review .reply-check h3:first-child { margin-top: 0; }
+.books .proof-task summary, .books .issues fieldset > details > summary { color: var(--green); }
+.proof-task details { border-block-start: 1px solid var(--line); }
+.books .proof-log .record { position: relative; padding: 0 0 24px 20px; border: none; border-left: 1px solid var(--rule); margin-left: 5px; }
+.proof-log .record::before { content: ''; position: absolute; top: 6px; left: -5px; background: var(--rule); border-radius: 50%; width: 9px; height: 9px; }
+.proof-log .record:first-of-type::before { background: var(--green); box-shadow: 0 0 0 4px var(--wash); }
+.books .proof-log .record button { background: transparent; color: var(--green); padding: 6px 12px 6px 0; border: none; margin: 0; text-decoration: underline; text-underline-offset: 4px; }
+.books .proof-log .record button:hover { color: var(--ink); }
+.books .issue-title + .case-columns .proof-log h4 { margin-bottom: 20px; }
+.books .case-part .reply-review h3 { margin-top: 20px; }
+.books .case-part .reply-review .record { padding: 16px 0; }
+.books .case-part .reply-review form.mail-policy { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; align-items: end; }
+.books .case-part .mail-policy label { margin: 0; }
+.books .case-part .mail-policy button { margin: 0; }
+.books .case-part .mail .envelope { background: var(--wash); }
+.books .case-part .mail legend { font-size: 18px; font-weight: 650; margin-bottom: 10px; }
+@container (max-width: 695px) {
+  .case-columns,.books .case-part .reply-review form.mail-policy { grid-template-columns: minmax(0,1fr); }
+  .proof-task { grid-row: 1; }
+  .case-part .mail-actions button { flex: 1 1 12rem; }
+}
+@media (max-width: 600px) {
+  .invoice-case .case-head nav button { white-space: nowrap; flex: 1 0 auto; padding-inline: 2px; font-size: 13px; }
+}

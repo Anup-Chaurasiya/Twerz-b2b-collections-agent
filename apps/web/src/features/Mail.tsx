@@ -17,7 +17,7 @@ function Envelope({ draft }: {draft: Draft}) {
   </article>
 }
 
-export function Mail({ invoice, version, csrf, reload }: {invoice: string, version: number, csrf: string, reload: () => Promise<unknown>}) {
+export function Mail({ invoice, version, csrf, reload, held = false }: {held?: boolean, invoice: string, version: number, csrf: string, reload: () => Promise<unknown>}) {
   const [thread, setThread] = useState<Thread>()
   const [preview, setPreview] = useState<Event>()
   const [busy, setBusy] = useState(false)
@@ -27,6 +27,7 @@ export function Mail({ invoice, version, csrf, reload }: {invoice: string, versi
   const [language, setLanguage] = useState('en')
   const [message, setMessage] = useState('')
   const [proof, setProof] = useState('')
+  const [retry, setRetry] = useState<{payload: string, id: string}>()
   async function post(path: string, body?: object) {
     if (!navigator.onLine) throw Error('Reconnect to review email.')
     const response = await fetch('/api/v1/mail' + path, { method: 'POST', headers: {'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify(body) })
@@ -40,7 +41,12 @@ export function Mail({ invoice, version, csrf, reload }: {invoice: string, versi
     setStatus('')
     try {
       if (fields || path) {
-        const e: Event = await post(path, fields && {...fields, invoice, version, revision:thread?.revision, request_id:crypto.randomUUID()})
+        const body = { ...fields, invoice, version, revision: thread?.revision }
+        const payload = JSON.stringify(body)
+        const id = retry?.payload === payload ? retry.id : crypto.randomUUID()
+        if (fields) setRetry({ payload, id })
+        const e: Event = await post(path, fields && { ...body, request_id: id })
+        setRetry(undefined)
         setPreview(e.action === 'preview' ? e : undefined)
         setStatus([e.action, ...(e.reasons ?? [])].join(' · '))
       }
@@ -64,11 +70,12 @@ export function Mail({ invoice, version, csrf, reload }: {invoice: string, versi
   return <details className="mail reply-review" onToggle={e => { if (e.currentTarget.open && !thread) void run() }}>
     <summary>Simulated email · owner review</summary>
     <p>Local inbox only. Use a fictional address ending in @example.test.</p>
+    {held && <p className="notice">Buyer on hold. Balance reminders cannot be approved.</p>}
     {error && <p role="alert">{error}</p>}
     <button disabled={busy} className="secondary" onClick={() => void run()}>Refresh email</button>
     {thread && <fieldset disabled={busy}>
       <legend>Business email · {thread.policy.enabled ? 'enabled' : 'off'}</legend>
-      <form key={JSON.stringify(thread.policy)} onSubmit={e => {
+      <form className="mail-policy" key={JSON.stringify(thread.policy)} onSubmit={e => {
         e.preventDefault()
         const f = new FormData(e.currentTarget)
         void run({action:'policy', enabled:true, start:Number(f.get('start')), end:Number(f.get('end')), cap:Number(f.get('cap'))})
@@ -79,7 +86,7 @@ export function Mail({ invoice, version, csrf, reload }: {invoice: string, versi
         <button>Enable simulated email</button>
         <button type="button" className="secondary" onClick={() => void run({action:'policy',enabled:false})}>Disable business email</button>
       </form>
-      <h3>Balance reminders</h3>
+      <h3>Recipient and permissions</h3>
       <label>Fictional email<input type="email" placeholder="accounts@example.test" value={address} onChange={e => {setAddress(e.target.value); setPreview(undefined)}}/></label>
       <div className="mail-actions">
         <button onClick={() => void run({action:'grant',address})}>Grant balance permission</button>
@@ -88,6 +95,7 @@ export function Mail({ invoice, version, csrf, reload }: {invoice: string, versi
         <button className="secondary" onClick={() => void run({action:'revoke',address,purpose:'documents'})}>Revoke attachments</button>
         <button className="secondary" onClick={() => void run({action:'stop'})}>Record buyer opt-out</button>
       </div>
+      <h3>Wording preview</h3>
       <form onChange={() => setPreview(undefined)} onSubmit={e => {
         e.preventDefault()
         void run({action:'preview',address,language:language as Command['language'],message,proof:proof || null})
@@ -104,8 +112,8 @@ export function Mail({ invoice, version, csrf, reload }: {invoice: string, versi
       </form>
       {status && <p role="status">{status}</p>}
       {waiting?.wake && <p>Waiting until {new Date(waiting.wake).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST. Keep this invoice open or reopen email to resume checks.</p>}
-      {preview?.draft && <><Envelope draft={preview.draft}/>
-        <button disabled={!!preview.reasons?.length} onClick={() => void run({action:'approve',target:preview.id,fingerprint:preview.fingerprint})}>Approve and queue</button></>}
+      {preview?.draft && <><h3>Owner review</h3><Envelope draft={preview.draft}/>
+        <button disabled={held || !!preview.reasons?.length} onClick={() => void run({action:'approve',target:preview.id,fingerprint:preview.fingerprint})}>Approve and queue</button></>}
       {queued?.map(e => <div key={e.id}>
         {e.draft && <Envelope draft={e.draft}/>}
         <div className="mail-actions">
@@ -122,14 +130,21 @@ export function Mail({ invoice, version, csrf, reload }: {invoice: string, versi
         <label>Log activity<select name="kind"><option value="note">Private call note</option><option value="reply">Simulate reply from address above</option></select></label>
         <label>Activity text<textarea name="text" maxLength={500} required/></label><button>Record activity</button>
       </form>
-      <h3>Thread and local inbox</h3>
-      {[...thread.events].reverse().map(e => <div className="record" key={e.id}>
-        <strong>{e.action === 'accepted' ? 'Local inbox · accepted' : e.action}</strong>
+      <div className="case-columns">
+      {['Thread', 'Local inbox'].map((title, index) => {
+        const events = [...thread.events].reverse().filter(e => (e.action === 'accepted') === (index === 1))
+        return <div key={title}><h3>{title}</h3>
+        {!events.length && <p>{index ? 'No simulated deliveries.' : 'No activity yet.'}</p>}
+        {events.map(e => <div className="record" key={e.id}>
+        <b>{e.action === 'accepted' ? 'Local inbox · accepted' : e.action}</b>
         <small>{new Date(e.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST · {e.sender || e.address} {e.purpose}</small>
         {e.submission && <small>{e.submission}</small>}
         {e.message}{e.reasons?.join(' · ')}
         {e.action === 'accepted' && e.draft && <Envelope draft={e.draft}/>}
       </div>)}
+        </div>
+      })}
+      </div>
     </fieldset>}
   </details>
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { components } from '../schema'
 import { paise } from './Collections'
-import { rupees } from './amounts'
+import { date, rupees } from './amounts'
 
 type S = components['schemas']
 type Props = { enabled?: boolean, info: S['Detail'], csrf: string, reload: () => Promise<unknown> }
@@ -19,6 +19,7 @@ export function Review({ info, csrf, reload, enabled = false }: Props) {
   const replies = position.blockers.filter(e => e.inbound && e.invoice === id)
   const source = replies.find(e => e.request_id === selected)
   const reply = suggestion?.reply
+  const conflict = !!reply && (reply.findings.length > 1 || reply.confirm.length > 0)
   async function post(path: string, fields?: object) {
     if (!navigator.onLine) throw Error('Reconnect before continuing.')
     const payload = JSON.stringify([path, fields])
@@ -52,8 +53,9 @@ export function Review({ info, csrf, reload, enabled = false }: Props) {
         <button>Log reply and pause buyer</button>
       </form>
       {enabled && <label><input type="checkbox" checked={manual} onChange={e => {
-        setManual(e.target.checked); setSuggestion(undefined); setDraft(''); select('')
+        setManual(e.target.checked); setSuggestion(undefined); setDraft('')
       }} /> Manual review · AI off</label>}
+      {replies.length > 0 && <h3>Awaiting review · {replies.length}</h3>}
       {replies.map(e => <div key={e.request_id} className="record">
         <p>{e.suppressed ? 'Opt-out · contact blocked' : 'Pending review'} · {e.evidence}</p>
         <button type="button" onClick={() => void run(async () => {
@@ -61,9 +63,14 @@ export function Review({ info, csrf, reload, enabled = false }: Props) {
           if (!manual) setSuggestion(await post('review/' + id + '/' + e.request_id + '?version=' + version))
         })}>{manual ? 'Review manually' : 'Show local suggestions'}</button>
       </div>)}
-      {source && <div key={selected + String(!!reply)} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,16rem),1fr))', gap: '1rem', overflowWrap: 'anywhere' }}>
-        <div><h3>Original reply</h3><blockquote>{source.evidence}</blockquote>
-          {reply && <><p>{reply.language} · Confirm {reply.confirm.join(', ')}</p>
+      {source && <div key={selected + String(!!reply)} className="case-columns reply-check">
+        <div><h3>Original reply</h3><blockquote dir="auto">{source.evidence}</blockquote>
+          {source.suppressed && <p className="notice">Opt-out active. Contact stays blocked.</p>}
+          {!reply && <p>Review manually against the original message.</p>}
+          {reply && <><h3>Suggested findings · {reply.language}</h3>
+            {conflict && <p className="notice">Check {reply.confirm.join(', ') || 'each intent'} before choosing a decision. Enter the facts manually.</p>}
+            {suggestion?.amount && <p>Suggested amount · {rupees(suggestion.amount)}</p>}
+            {suggestion?.day && <p>Suggested date · {date(suggestion.day)}</p>}
             {reply.findings.map(f => <p key={f.intent}><b>{f.intent}</b> · <mark>{f.source.quote}</mark></p>)}
             {[reply.amount, reply.when, reply.invoice].map((s,i) => s && <p key={i}><mark>{s.quote}</mark></p>)}</>}
         </div>
@@ -82,6 +89,7 @@ export function Review({ info, csrf, reload, enabled = false }: Props) {
           })
         }}>
           <h3>Confirm one finding</h3>
+          <p>Claims and promises leave the balance unchanged. Resolve the review hold separately in Collections. Opt-outs stay active.</p>
           <label>Decision<select required name="decision" defaultValue="">
             <option disabled value="">Select after checking</option>
             <option value="promise">Record promise</option><option value="claim">Claim for bank verification</option>
@@ -89,11 +97,11 @@ export function Review({ info, csrf, reload, enabled = false }: Props) {
             {!source.suppressed && <option value="opt_out">Record opt-out</option>}
           </select></label>
           <label>Issue scope<select name="scope"><option value="buyer">Entire buyer</option><option value="invoice">This invoice</option></select></label>
-          <label>Claim or promise (₹)<input name="amount" inputMode="decimal" defaultValue={suggestion?.amount ? rupees(suggestion.amount).replace(/[₹,]/g,'') : ''}/></label>
-          <label>Promise date<input type="date" name="date" defaultValue={suggestion?.day ?? ''}/></label>
+          <label>Claim or promise (₹)<input name="amount" inputMode="decimal" defaultValue={!conflict && suggestion?.amount ? rupees(suggestion.amount).replace(/[₹,]/g,'') : ''}/></label>
+          <label>Promise date<input type="date" name="date" defaultValue={conflict ? '' : suggestion?.day ?? ''}/></label>
           <label>Confirmation or correction<input required name="reason" maxLength={300}/></label>
           <button>Record reviewed decision</button>
-          <p>Review each finding. Resolve the temporary hold separately in Collections. Opt-outs stay active.</p>
+
         </form>
       </div>}
       {!manual && <form onSubmit={e => {
@@ -102,6 +110,7 @@ export function Review({ info, csrf, reload, enabled = false }: Props) {
         setDraft('')
         void run(async () => setDraft(await post('draft/' + id + '?version=' + version + '&language=' + lang)))
       }}>
+        <h3>Wording preview</h3>
         <label>Draft language<select name="language"><option value="en">English</option><option value="hi">Hindi</option><option value="hi-Latn">Hinglish</option></select></label>
         <button>Preview balance wording</button>
         {draft && <p role="status">{draft}</p>}
