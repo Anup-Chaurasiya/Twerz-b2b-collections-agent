@@ -36,6 +36,17 @@ def admin(isolated_db: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine
 
 @pytest.fixture(scope="session")
 def isolated_db() -> Iterator[None]:
+    yield from disposable_db()
+
+
+@pytest.fixture
+def empty_worker_db() -> Iterator[None]:
+    # A real worker consumes every tenant's queue, including pending export
+    # cleanup from earlier tests whose mock object stores no longer exist.
+    yield from disposable_db()
+
+
+def disposable_db() -> Iterator[None]:
     settings = Admin()
     if settings.env not in ("local", "test"):
         pytest.fail("Requires local test cluster")
