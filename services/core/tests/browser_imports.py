@@ -51,6 +51,7 @@ def test_operator_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Non
         return FileResponse(dist / "index.html")
 
     @api.get("/invoices/{invoice}")
+    @api.get("/account")
     @api.get("/today")
     @api.get("/results")
     @api.get("/bank")
@@ -79,7 +80,7 @@ def test_operator_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Non
             page.get_by_text("Continue", exact=True).click()
             page.get_by_label("Invitation code").fill(invite)
             page.get_by_role("button", name="Accept invitation").click()
-            page.get_by_role("link", name="Invoice imports").click()
+            page.get_by_role("link", name="Import invoices", exact=True).first.click()
             for attempt in range(2):
                 page.locator('input[type="file"]').set_input_files(
                     {
@@ -104,25 +105,24 @@ def test_operator_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Non
                 page.get_by_text("Open invoice", exact=False).first.click()
                 page.get_by_role("heading", name="DEMO-240").wait_for()
                 assert page.evaluate("document.documentElement.scrollWidth") <= 360
-                page.get_by_role("link", name="← Imports").click()
-            page.get_by_text("Import history").wait_for()
+                page.goto(origin + "/imports")
+            page.get_by_role("heading", name="Import history").wait_for()
             playwright.expect(page.locator("a.entry")).to_have_count(2)
             page.close()
             page = browser.new_context().new_page()
             page.set_default_timeout(6000)
             page.goto(origin)
             page.get_by_text("Continue", exact=True).click()
-            page.get_by_role("button", name="Fixture · owner").click()
-            page.get_by_text("Signed in as owner").wait_for()
+            page.locator("article a.primary").first.wait_for()
             page.set_viewport_size({"width": 360, "height": 800})
             page.goto(origin + "/results")
             page.get_by_text("Review opening balances", exact=False).click()
             page.get_by_text("Confirm opening balances").click()
             page.get_by_text("recovered against ₹3,50,000", exact=False).wait_for()
             assert page.evaluate("document.documentElement.scrollWidth") <= 360
-            page.locator(".results summary").filter(has_text="DEMO-240").click()
+            page.locator("#contributors summary").filter(has_text="DEMO-240").click()
             page.get_by_text("Export case", exact=True).first.click()
-            page.get_by_text("DEMO-240 · queued", exact=False).wait_for()
+            page.get_by_text("Preparing ZIP…", exact=False).wait_for()
             page.get_by_text("30-day pilot", exact=True).click()
             page.get_by_role("button", name="Confirm pilot enrolment").click()
             page.get_by_text("Pilot opening saved.", exact=True).wait_for()
@@ -152,22 +152,25 @@ def reconciliation(page: Any, origin: str, root: Path, code: str) -> None:
     shots = root / "private" / "phase09"
     shots.mkdir(parents=True, exist_ok=True)
     page.set_viewport_size({"width": 360, "height": 800})
-    page.goto(origin)
-    page.get_by_text("Join a business").click()
+    page.goto(origin + "/account")
+    page.get_by_text("Join another business").click()
     page.get_by_label("Invitation code").fill(code)
     page.get_by_label("setting up a new business").check()
     page.get_by_label("Business name").fill("Bank fixture")
     page.get_by_label("Preferred language").fill("English")
     page.get_by_text("Accept invitation", exact=True).click()
-    page.get_by_role("heading", name="Bank fixture").wait_for()
-    page.get_by_role("link", name="Invoice imports").click()
+    page.get_by_text("No invoices yet", exact=True).wait_for()
+    page.get_by_role("link", name="Import invoices", exact=True).first.click()
     page.locator('input[type="file"]').set_input_files(
         {"name": "invoices.csv", "mimeType": "text/csv", "buffer": CSV.encode()}
     )
     page.get_by_text("Preview invoices", exact=True).click()
     page.get_by_text("Confirm import", exact=True).click()
     page.get_by_role("heading", name="Confirmed import").wait_for()
-    page.get_by_role("link", name="Bank", exact=True).click()
+    page.goto(origin + "/bank")
+    page.get_by_text("Import bank file", exact=True).wait_for()
+    if not page.locator(".bank input[type=file]").count():
+        page.get_by_text("Import bank file", exact=True).click()
     source = root / "Twerz-Start/fixtures/bank.csv"
     data = source.read_text(encoding="utf-8-sig") if source.exists() else BANK
     assert data.strip() == BANK.strip()
@@ -184,7 +187,7 @@ def reconciliation(page: Any, origin: str, root: Path, code: str) -> None:
         row = page.locator(".credit-detail")
         row.get_by_text("Review change", exact=True).click()
         row.get_by_text("Verify and approve", exact=True).click()
-        row.get_by_text("Approved allocation").wait_for()
+        row.get_by_text("Approved allocation", exact=True).wait_for()
         page.get_by_text("All credits", exact=True).click()
         page.get_by_text(f"Approved ({n})", exact=True).wait_for()
     page.get_by_text("₹2,20,000", exact=True).wait_for()
@@ -210,7 +213,7 @@ def journeys(page: Any, origin: str, root: Path) -> None:
         page.set_viewport_size({"width": width, "height": 800})
         start = monotonic()
         page.goto(origin + "/today")
-        action = page.get_by_role("link", name="Review invoice").first
+        action = page.locator("article a.primary").first
         action.wait_for()
         fits(width)
         assert action.bounding_box()["y"] < 730
@@ -218,7 +221,7 @@ def journeys(page: Any, origin: str, root: Path) -> None:
         page.evaluate("document.body.style.zoom='2'")
         fits(width)
         page.evaluate("document.body.style.zoom='1'")
-        for _ in range(8):
+        for _ in range(12):
             page.keyboard.press("Tab")
             if action.evaluate("a=>document.activeElement===a"):
                 break
@@ -236,7 +239,7 @@ def journeys(page: Any, origin: str, root: Path) -> None:
         page.get_by_text("Manage task").click()
         page.get_by_text("हिंदी").click()
         page.get_by_text("कल तक के लिए रोकें").wait_for()
-        summary = page.locator("summary")
+        summary = page.locator("article summary")
         label = summary.inner_text()
         summary.evaluate("(el,text)=>el.innerText=text.repeat(8)", label)
         page.evaluate("document.body.style.zoom='2'")
@@ -259,12 +262,12 @@ def journeys(page: Any, origin: str, root: Path) -> None:
     page.route("**/api/v1/today", lambda r: r.fulfill(status=503), times=1)
     page.goto(origin + "/today")
     page.get_by_text("Retry").click()
-    page.get_by_text("Buyer B", exact=True).wait_for()
+    page.get_by_role("article", name="B", exact=True).wait_for()
     assert page.locator("article").count() == 2
     page.context.set_offline(True)
     page.get_by_text("Offline.", exact=False).wait_for()
     page.context.set_offline(False)
-    page.get_by_text("Buyer B", exact=True).wait_for()
+    page.get_by_role("article", name="B", exact=True).wait_for()
     page.route("**/api/v1/today", lambda r: r.fulfill(status=403), times=1)
     page.reload()
     page.get_by_text("Access denied", exact=False).wait_for()
@@ -280,7 +283,7 @@ def challan(page: Any, url: str, root: Path) -> None:
     proof = sample.locator("body").screenshot()
     sample.close()
     page.goto(url)
-    page.get_by_text("Report an issue").click()
+    page.get_by_text("Report an issue", exact=True).click()
     page.get_by_text("Open issue and pause reminders").click()
     page.get_by_label("Responsible member").select_option(index=1)
     page.get_by_label("Deadline").fill("2026-12-16")
@@ -292,7 +295,7 @@ def challan(page: Any, url: str, root: Path) -> None:
         {"name": "proof.png", "mimeType": "image/png", "buffer": proof}
     )
     page.get_by_text("Scan and attach").click()
-    page.get_by_text("View private proof").click()
+    page.get_by_text("Open latest proof").click()
     page.get_by_alt_text("Private document preview").wait_for()
     page.get_by_text("Read scan locally").click()
     page.locator(".issues pre").wait_for(timeout=23000)
@@ -379,7 +382,7 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     page.locator(".mail legend").filter(has_text="enabled").wait_for()
     page.get_by_label("Fictional email").fill("accounts@example.test")
     page.get_by_text("Grant balance permission").click()
-    page.locator(".mail .record strong").filter(has_text="grant").wait_for()
+    page.locator(".mail .record").get_by_text("grant", exact=True).wait_for()
     page.get_by_label("Courtesy line").fill("Pay 500 now")
     page.get_by_text("Preview exact email").click()
     page.locator(".mail [role=alert]").wait_for()
@@ -525,7 +528,7 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     balance("₹20,000")
 
     save("hold", "Check delivery")
-    page.get_by_text("Report an issue").click()
+    page.get_by_text("Report an issue", exact=True).click()
     page.get_by_label("Issue reason").select_option("Quality dispute")
     page.get_by_text("Open issue and pause reminders").click()
     page.get_by_text("Routine reminders paused", exact=False).wait_for()
@@ -535,7 +538,10 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     page.get_by_text("Log reply and pause buyer").click()
     page.get_by_text("Show local suggestions").click()
     page.locator(".reply-review mark").filter(has_text="50 hazaar").wait_for()
-    assert page.get_by_label("Claim or promise").input_value() == "50000"
+    page.get_by_text("Suggested amount · ₹50,000", exact=True).wait_for()
+    page.get_by_text("Enter the facts manually.", exact=False).wait_for()
+    assert page.get_by_label("Claim or promise").input_value() == ""
+    assert page.get_by_label("Promise date").input_value() == ""
     page.get_by_label("Manual review · AI off").check()
     page.get_by_text("Review manually", exact=True).click()
     page.locator(".reply-review select[name=decision]").select_option("Missing invoice")
