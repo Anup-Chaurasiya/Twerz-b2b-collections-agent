@@ -5,10 +5,10 @@ import { paise } from './Collections'
 
 type Credit = components['schemas']['Unmatched']
 type Props = {
-  credits: Credit[], version: number, csrf: string, canEdit: boolean, reload: () => void
+  expanded?: boolean, credits: Credit[], version: number, csrf: string, canEdit: boolean, reload: () => void
 }
 
-export function UnmatchedCredits({ credits, version, csrf, canEdit, reload }: Props) {
+export function UnmatchedCredits({ expanded, credits, version, csrf, canEdit, reload }: Props) {
   const [review, setReview] = useState<Credit>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -24,6 +24,7 @@ export function UnmatchedCredits({ credits, version, csrf, canEdit, reload }: Pr
     setBusy(true)
     setError('')
     try {
+      if (!navigator.onLine) throw Error('Offline. Reconnect to retry.')
       const response = await fetch('/api/v1/collections/unmatched', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify(credit),
@@ -35,14 +36,14 @@ export function UnmatchedCredits({ credits, version, csrf, canEdit, reload }: Pr
       form.reset()
       setReview(undefined)
       reload()
-    } catch (e) { setError((e as Error).message) }
+    } catch (e) { setError(e instanceof TypeError ? 'Result unknown. Retry this confirmation.' : (e as Error).message) }
     finally { setBusy(false) }
   }
   const summary = (item: Credit) => <p key={item.request_id}>
     <strong>{rupees(item.amount)} · {item.transaction}</strong>
     <small>{item.account} · {date(item.day)} · {item.evidence}</small>
   </p>
-  return <details className="unmatched">
+  return <details className="unmatched" open={expanded}>
     <summary>Unmatched bank credits ({credits.length})</summary>
     <p>No invoice assigned. Once verified, use the same account, transaction ID, amount and date on the correct invoice.</p>
     {credits.map(summary)}
