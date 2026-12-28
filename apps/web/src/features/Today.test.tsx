@@ -15,7 +15,7 @@ const buyer = { id: 'b', name: 'B', company: 'Demo', amount: '8000000', bills: [
 function show(data: object, role = 'owner') {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => data }))
   render(<QueryClientProvider client={new QueryClient()}>
-    <MemoryRouter><Today business={{ bid: 'one', role, name: 'Synthetic' }} csrf="test" /></MemoryRouter>
+    <MemoryRouter><Today business={{ review_enabled: true, results_enabled: true, simulated_mail: true, bid: 'one', role, name: 'Synthetic' }} csrf="test" /></MemoryRouter>
   </QueryClientProvider>)
 }
 

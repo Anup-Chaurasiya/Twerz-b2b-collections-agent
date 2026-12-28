@@ -563,6 +563,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/pilot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export */
+        get: operations["export_api_v1_results_pilot_get"];
+        put?: never;
+        /** Enrol */
+        post: operations["enrol_api_v1_results_pilot_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/today": {
         parameters: {
             query?: never;
@@ -925,6 +943,21 @@ export interface components {
         };
         /** Business */
         Business: {
+            /**
+             * Results Enabled
+             * @default false
+             */
+            results_enabled: boolean;
+            /**
+             * Review Enabled
+             * @default false
+             */
+            review_enabled: boolean;
+            /**
+             * Simulated Mail
+             * @default false
+             */
+            simulated_mail: boolean;
             /**
              * Bid
              * Format: uuid
@@ -1695,6 +1728,46 @@ export interface components {
             state: string;
             /** Expires */
             expires: string | null;
+        };
+        /** PilotSummary */
+        PilotSummary: {
+            /**
+             * Pilot
+             * Format: uuid
+             */
+            pilot: string;
+            /** Complete */
+            complete: boolean;
+            /** Opening Paise */
+            opening_paise: number;
+            /** Recovered Paise */
+            recovered_paise: number;
+            /** Later Paise */
+            later_paise: number;
+            /** Invoices */
+            invoices: number;
+            /** Paid */
+            paid: number;
+            /** Partial */
+            partial: number;
+            /** Unpaid */
+            unpaid: number;
+            /** Halfway Day */
+            halfway_day: number | null;
+            /** Weekly Actions */
+            weekly_actions: number[];
+            /** Last Two Days */
+            last_two_days: number;
+            /** Resolved */
+            resolved: number;
+            /** Unresolved */
+            unresolved: number;
+            /** Median Hours */
+            median_hours: number | null;
+            /** Bottlenecks */
+            bottlenecks: {
+                [key: string]: number;
+            };
         };
         /** Position */
         Position: {
@@ -3263,6 +3336,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_v1_results_pilot_get: {
+        parameters: {
+            query: {
+                business: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PilotSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enrol_api_v1_results_pilot_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmResults"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
                 };
             };
             /** @description Validation Error */

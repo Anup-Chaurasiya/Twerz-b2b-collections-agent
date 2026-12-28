@@ -1,3 +1,4 @@
+import re
 from typing import Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
@@ -80,7 +81,7 @@ class Settings(DatabaseSettings):
         if deployed and (
             self.db_name != "twerz_" + self.env
             or not self.issuer
-            or not self.origin.startswith("https://")
+            or not re.fullmatch(r"https://[a-z0-9][a-z0-9.-]+", self.origin)
             or any(
                 secret.get_secret_value().startswith("synthetic-")
                 for secret in (

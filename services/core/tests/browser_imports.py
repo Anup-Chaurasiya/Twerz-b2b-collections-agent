@@ -1,5 +1,6 @@
 """Optional local Chrome check against the built app and a disposable database."""
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Thread
@@ -122,6 +123,20 @@ def test_operator_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Non
             page.locator(".results summary").filter(has_text="DEMO-240").click()
             page.get_by_text("Export case", exact=True).first.click()
             page.get_by_text("DEMO-240 · queued", exact=False).wait_for()
+            page.get_by_text("30-day pilot", exact=True).click()
+            page.get_by_role("button", name="Confirm pilot enrolment").click()
+            page.get_by_text("Pilot opening saved.", exact=True).wait_for()
+            with page.expect_download() as pending:
+                page.get_by_role("button", name="Download pilot summary").click()
+            download = pending.value
+            assert download.suggested_filename == "pilot.json"
+            raw = download.path().read_text(encoding="utf-8")
+            assert bid not in raw and "DEMO-240" not in raw
+            summary = json.loads(raw)
+            assert summary["opening_paise"] == 35000000
+            assert summary["recovered_paise"] == 0
+            assert summary["complete"] is False
+            assert page.evaluate("document.documentElement.scrollWidth") <= 360
             page.goto(origin)
             journeys(page, origin, root)
             payments(page, origin, days, root)

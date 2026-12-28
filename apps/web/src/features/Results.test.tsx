@@ -18,7 +18,10 @@ const report = {
   packages: [], rows: [], totals: null, median_hours: null, unresolved_issues: 0,
 }
 
-it('confirms the business date shown with the opening balances', async () => {
+it.each([
+  ['Confirm opening balances', 'freeze'],
+  ['Confirm pilot enrolment', 'pilot'],
+])('confirms the business date for %s', async (button, path) => {
   const data = { ...report, day: '2026-12-18', monday: '2026-12-14', version: 7,
     rows: [{ invoice: 'i', bill: 'A', buyer: 'B', due: '2026-12-01', principal: '100',
       cash: '0', week: '0', missed: '0', task: { invoice: 'i', action: 'review' } }],
@@ -27,9 +30,12 @@ it('confirms the business date shown with the opening balances', async () => {
   const fetch = vi.fn().mockImplementation(async () => Response.json(data))
   vi.stubGlobal('fetch', fetch)
   show()
-  fireEvent.click(await screen.findByText('Confirm opening balances'))
-  expect(fetch.mock.calls[1][0]).toBe('/api/v1/results/freeze')
+  const confirm = await screen.findByText(button)
+  if (path === 'pilot') fetch.mockResolvedValueOnce(new Response(null, { status: 409 }))
+  fireEvent.click(confirm)
+  expect(fetch.mock.calls[1][0]).toBe('/api/v1/results/' + path)
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ day: data.day, version: 7 })
+  if (path === 'pilot') expect(await screen.findByRole('alert')).toBeTruthy()
 })
 
 it('rejects a response for another business and retries into the empty state', async () => {

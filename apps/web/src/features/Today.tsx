@@ -152,7 +152,7 @@ export function Today(props: Props) {
       <button className="language" onClick={() => setLanguage(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>
     </div>
     <p className="context">{props.business.name} {data && ' · ' + date(data.day)}</p>
-    {!buyer && props.business.role === 'owner' && <><Link to="/results">Results</Link> · </>}
+    {!buyer && props.business.results_enabled && props.business.role === 'owner' && <><Link to="/results">Results</Link> · </>}
     {!buyer && props.business.role !== 'viewer' && <Link to="/bank">Reconcile bank file</Link>}
     {buyer && <Link to="/today">← Today</Link>}
     <div role="status">{status}</div>

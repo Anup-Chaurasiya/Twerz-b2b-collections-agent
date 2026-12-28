@@ -11,6 +11,7 @@ const money = (v: string) => v.startsWith('-') ? '−' + rupees(v.slice(1)) : ru
 export function Results({ bid, csrf }: { bid: string, csrf: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [enrolled, setEnrolled] = useState(false)
   const pending = useRef(new Map<string, string>())
   const query = useQuery<Report>({
     queryKey: ['results', bid], gcTime: 0, retry: false, networkMode: 'always',
@@ -38,13 +39,25 @@ export function Results({ bid, csrf }: { bid: string, csrf: string }) {
     catch { setError('Could not complete that request. Check access and expiry, then refresh and retry.') }
     finally { setBusy(false); await query.refetch() }
   }
-  function submit({ version, day }: Report, invoice?: string) {
-    const key = String(version) + (invoice ?? 'opening' + day)
+  function submit({ version, day }: Report, invoice?: string, pilot = false) {
+    const key = String(version) + (invoice ?? (pilot ? 'pilot' : 'opening') + day)
     const request_id = pending.current.get(key) ?? crypto.randomUUID()
     pending.current.set(key, request_id)
     void run(async () => {
-      await post(invoice ? '/exports' : '/freeze', { request_id, version, business: bid, invoice, day: invoice ? undefined : day })
+      await post(invoice ? '/exports' : pilot ? '/pilot' : '/freeze', { request_id, version, business: bid, invoice, day: invoice ? undefined : day })
+      if (pilot) setEnrolled(true)
       pending.current.delete(key)
+    })
+  }
+  function exportPilot() {
+    void run(async () => {
+      const response = await fetch(endpoint + '/pilot?business=' + encodeURIComponent(bid), { cache: 'no-store' })
+      if (!response.ok) throw new Error()
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(await response.blob())
+      link.download = 'pilot.json'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
     })
   }
   function download(id: string) {
@@ -85,6 +98,14 @@ export function Results({ bid, csrf }: { bid: string, csrf: string }) {
           <p>Confirm once after all imports. Later invoices stay separate.</p>
           <button disabled={busy || t.overdue === '0'} onClick={() => submit(data)}>Confirm opening balances</button>
         </details>}
+      <details>
+        <summary>30-day pilot</summary>
+        <p>Freeze {money(t.overdue)} overdue on {date(data.day)} once, separately from Results. Confirm only for an authorised pilot.</p>
+        {enrolled ? <p role="status">Pilot opening saved.</p> :
+          <button disabled={busy || t.overdue === '0'} onClick={() => submit(data, undefined, true)}>Confirm pilot enrolment</button>}
+        <p>Already enrolled? Download a pseudonymous summary for the founder. Refresh books before exporting.</p>
+        <button className="secondary" disabled={busy} onClick={exportPilot}>Download pilot summary</button>
+      </details>
       <h2>This week · {date(data.monday)} to {date(data.day)}</h2>
       <p>{money(t.week)} net by bank value date and reversal date · {data.rows.reduce((n, x) => n + x.cleared_this_week, 0)} issues cleared</p>
       {data.rows.filter(x => x.week !== '0' || x.cleared_this_week || (x.promise && x.promise >= data.monday && x.promise <= data.day)).map(x =>

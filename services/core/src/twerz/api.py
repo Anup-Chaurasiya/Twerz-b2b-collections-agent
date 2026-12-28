@@ -1,12 +1,12 @@
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from twerz import bank, issues, mail, operations, proof, results, review
+from twerz import bank, issues, mail, objects, operations, pilot, proof, results, review
 from twerz.access import routes
 from twerz.adapters.database import database
 from twerz.collections import routes as collection_routes
@@ -30,6 +30,14 @@ def create_app(
     engine = database(settings)
 
     app = FastAPI(title="VasooliGuard")
+    objects.validate(settings.env)
+    objects.configure_flags(settings.env)
+    app.state.deployed = settings.env in ("staging", "production")
+
+    @app.exception_handler(objects.Unavailable)
+    async def unavailable(request: Request, exc: objects.Unavailable) -> Response:
+        return Response(status_code=503)
+
     app.add_middleware(Observe)
 
     @app.get("/health/live")
@@ -43,7 +51,7 @@ def create_app(
                 if settings.env in ("production", "staging"):
                     if connection.scalars(
                         text("select version_num from alembic_version")
-                    ).all() == ["0014a"]:
+                    ).all() == ["0016"]:
                         return Health(status="ready")
                 elif connection.scalar(text("SELECT 1")) == 1:
                     return Health(status="ready")
@@ -60,6 +68,7 @@ def create_app(
     collection_routes(app, engine, clock)
     bank.routes(app, engine, clock)
     results.routes(app, engine, clock)
+    pilot.routes(app, engine, clock)
     today_routes(app, engine, clock)
     operations.routes(app, engine, clock)
     if test_scanner and (

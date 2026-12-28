@@ -36,5 +36,13 @@ def database(
         max_overflow=0,
         pool_pre_ping=True,
         hide_parameters=True,
-        connect_args={"connect_timeout": 2, "options": options},
+        connect_args={
+            "connect_timeout": 2,
+            "options": options,
+            **(
+                {"sslmode": "verify-full", "sslrootcert": "/run/tls/db-ca.pem"}
+                if settings.env in ("staging", "production")
+                else {}
+            ),
+        },
     )

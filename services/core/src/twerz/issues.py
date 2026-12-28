@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import Connection, Engine, text
 from starlette.concurrency import run_in_threadpool
 
-from twerz import proof
+from twerz import objects, proof
 from twerz.collections import Journal
 from twerz.identity import digest
 from twerz.intelligence import Scan
@@ -253,6 +253,8 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
         review_id: UUID | None = None,
         scan_id: UUID | None = None,
         corrections: Corrections | None = None,
+        stored: bytes | None = None,
+        preflight: bool = False,
     ) -> IssueEvent:
         with engine.begin() as c:
             bid = store.scope(c, request)
@@ -323,6 +325,8 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
                 at=now,
                 balance=journal.balance(body.invoice),
             )
+            if preflight:
+                return event
             c.execute(
                 INSERT,
                 {
@@ -365,7 +369,7 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
                     text(
                         "insert into issue_proofs(bid,document,content) values(:b,:key,:data)"
                     ),
-                    {"b": bid, "key": key, "data": data},
+                    {"b": bid, "key": key, "data": stored or data},
                 )
             return event
 
@@ -401,7 +405,18 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
                 raise HTTPException(404, "Invoice unavailable")
         data = await proof.quarantine(request)
         await run_in_threadpool(proof.check, data, scanner)
-        return await run_in_threadpool(write, request, body, data, (bid, actor))
+        if objects.enabled():
+            prior = await run_in_threadpool(
+                write, request, body, data, (bid, actor), preflight=True
+            )
+            if prior.actor != actor:
+                raise HTTPException(403, "Access changed")
+        stored = await run_in_threadpool(
+            objects.put, bid, "proofs", body.request_id, data
+        )
+        return await run_in_threadpool(
+            write, request, body, data, (bid, actor), stored=stored
+        )
 
     @app.post("/api/v1/issues/ticket/{document}")
     def ticket(request: Request, document: UUID) -> Ticket:
@@ -451,8 +466,14 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
             )
             if data is None:
                 raise HTTPException(410, "Access expired")
+        content = objects.get(bid, "proofs", bytes(data))
+        with engine.begin() as c:
+            if store.scope(c, request) != bid or clock() >= datetime.fromisoformat(
+                row.entry["expires"]
+            ):
+                raise HTTPException(410, "Access expired")
             return Response(
-                bytes(data),
+                content,
                 media_type="image/png",
                 headers={
                     "Cache-Control": "private, no-store",

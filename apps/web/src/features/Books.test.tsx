@@ -14,15 +14,22 @@ const report = {
   file_total: '7000000', tracked_total: '8000000',
 }
 
-function show(role = 'operator', path = '/imports') {
+function show(role = 'operator', path = '/imports', enabled = true) {
   render(<QueryClientProvider client={new QueryClient()}>
     <MemoryRouter initialEntries={[path]}>
       <Routes><Route path="/imports/:batch?" element={
-        <Books business={{ bid: 'test', role, name: 'Test books' }} csrf="test" />
+        <Books business={{ review_enabled: true, results_enabled: enabled, simulated_mail: true, bid: 'test', role, name: 'Test books' }} csrf="test" />
       } /></Routes>
     </MemoryRouter>
   </QueryClientProvider>)
 }
+it('hides results when disabled for the owner', async () => {
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  show('owner', '/imports', false)
+  await screen.findByLabelText(/Outstanding invoices/)
+  expect(screen.queryByText('Results')).toBeNull()
+})
+
 function select() {
   const file = new File(['test'], 'test.csv', { type: 'text/csv' })
   fireEvent.change(screen.getByLabelText(/Outstanding invoices/), { target: { files: [file] } })

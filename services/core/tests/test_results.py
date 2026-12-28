@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zipfile import ZipFile
 
 import pytest
@@ -23,6 +23,7 @@ from twerz.results import build_one, safe_cell
 R = "/api/v1/results"
 
 
+@pytest.mark.usefixtures("bucket")
 def test_results(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     now = datetime(2026, 12, 14, 9, tzinfo=UTC)
     monkeypatch.setattr(
@@ -332,6 +333,7 @@ def test_results(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
 
+@pytest.mark.usefixtures("bucket")
 def test_export_recovery(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     now = datetime(2026, 12, 14, 9, tzinfo=UTC)
     monkeypatch.setattr(test_access, "create_app", lambda: create_app(lambda: now))
@@ -363,6 +365,28 @@ def test_export_recovery(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None
             text("update case_packages set legal_hold=true where bid=:b and id=:k"),
             {"b": bid, "k": old},
         )
+    from twerz import objects
+
+    def present() -> bool:
+        return bool(
+            objects.client().list_objects_v2(
+                Bucket="fictional-source",
+                Prefix=f"{bid}/exports/{old.replace('-', '')}/",
+            )["KeyCount"]
+        )
+
+    assert present()
+    ticket = o.post(f"{R}/exports/{old}/ticket").json()
+    fetch = objects.get
+
+    def slow_get(b: UUID, kind: str, data: bytes) -> bytes:
+        nonlocal now
+        now += timedelta(minutes=2)
+        return fetch(b, kind, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(objects, "get", slow_get)
+        assert o.post(R + "/exports/download", json=ticket).status_code == 404
     abandoned = queue()
     now += timedelta(days=7)
     assert o.post(R + "/exports/" + old + "/ticket").status_code == 404
@@ -386,8 +410,25 @@ def test_export_recovery(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None
             return "select 1/0", {}
         return statement, parameters
 
-    assert build_one(worker, lambda: now)
-    assert build_one(worker, lambda: now)
+    foreign = uuid4()
+    with admin.begin() as c:
+        c.execute(
+            text("insert into object_cleanup(bid,id,ref) values(:b,:k,:ref)"),
+            {"b": foreign, "k": uuid4(), "ref": b"fixture"},
+        )
+    attempts: list[UUID] = []
+
+    def blocked(b: UUID, ref: bytes) -> None:
+        attempts.append(b)
+        raise objects.Unavailable()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(objects, "remove", blocked)
+        assert build_one(worker, lambda: now)
+        assert build_one(worker, lambda: now)
+        assert attempts == [foreign]
+    with admin.begin() as c:
+        c.execute(text("delete from object_cleanup where bid=:b"), {"b": foreign})
     assert failures == 1
     assert not build_one(worker, lambda: now)
 
@@ -399,6 +440,7 @@ def test_export_recovery(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None
         assert build_one(worker, clock)
     assert not build_one(worker, lambda: now)
     assert failures == 3
+    assert present()
     with admin.begin() as c:
         assert c.scalar(
             text(
@@ -418,6 +460,7 @@ def test_export_recovery(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None
             {"b": bid, "k": old},
         )
     assert not build_one(worker, clock)
+    assert not present()
     with admin.connect() as conn:
         states = {
             str(r.id): r.state

@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgres:18.1-alpine
+    networks: [private]
+    environment:
+      POSTGRES_USER: twerz
+      POSTGRES_DB: twerz_staging
+      POSTGRES_PASSWORD: ${MIGRATION_PASSWORD}
+    volumes:
+      - "${TLS_DIR}/db.pem:/tmp/db.pem:ro"
+      - "${TLS_DIR}/db.key:/tmp/source.key:ro"
+      - "${TLS_DIR}/init.sql:/docker-entrypoint-initdb.d/init.sql:ro"
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        cp /tmp/source.key /tmp/db.key
+        chmod 600 /tmp/db.key
+        chown postgres /tmp/db.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/db.pem -c ssl_key_file=/tmp/db.key
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, twerz, -d, twerz_staging]
+      interval: 2s
+      retries: 20
+  migrate:
+    extra_hosts: !reset []
+  api:
+    extra_hosts: !reset []
+    volumes:
+      - "${TLS_DIR}/chain.pem:/run/tls/web-ca.pem:ro"
+  worker:
+    extra_hosts: !reset []
+  web:
+    ports: !reset []
+  scanner:
+    # Loopback protocol fixture. Never approve an upload.
+    command:
+      - python
+      - -c
+      - |
+        import socket
+        with socket.create_server(('127.0.0.1',3310)) as server:
+            while True:
+                conn,_ = server.accept()
+                with conn:
+                    conn.recv(1024)
+                    conn.sendall(b'stream: fixture FOUND\x00')
+networks:
+  private: {internal: true}
+  edge: {internal: true}

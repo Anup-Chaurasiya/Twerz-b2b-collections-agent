@@ -1,0 +1,88 @@
+name: twerz-${PROFILE:?}
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+x-core: &core
+  <<: *hardening
+  image: ${CORE_IMAGE:?}
+  extra_hosts: ["db=${PRIVATE_DB_IP:?}"]
+  volumes: ["${TLS_DIR:?}/db-ca.pem:/run/tls/db-ca.pem:ro"]
+  networks: [private]
+x-db: &database
+  TWERZ_ENV: ${ENVIRONMENT:?}
+  TWERZ_DB_NAME: twerz_${ENVIRONMENT:?}
+  TWERZ_DB_HOST: db
+  TWERZ_INTEGRATIONS: "false"
+  LANGSMITH_TRACING: "false"
+x-storage: &storage
+  <<: *database
+  TWERZ_BUCKET: ${BUCKET:?}
+  TWERZ_OBJECT_ENDPOINT: ${OBJECT_ENDPOINT:?}
+  TWERZ_REGION: ${REGION:?}
+  TWERZ_REVIEW_TENANTS: "${REVIEW_TENANTS-}"
+  TWERZ_RESULTS_TENANTS: "${RESULTS_TENANTS-}"
+services:
+  migrate:
+    <<: *core
+    profiles: [migration]
+    environment:
+      <<: *database
+      TWERZ_DB_PASSWORD: ${MIGRATION_PASSWORD:?}
+    command: ["sh","-ec","alembic upgrade head && alembic current --check-heads"]
+  api:
+    <<: *core
+    networks: [private, edge]
+    environment:
+      <<: *storage
+      TWERZ_ORIGIN: ${ORIGIN:?}
+      TWERZ_CLIENT_ID: ${CLIENT_ID:?}
+      TWERZ_ISSUER: ${ISSUER:?}
+      TWERZ_CLIENT_SECRET: ${CLIENT_SECRET:?}
+      TWERZ_IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:?}
+      TWERZ_RUNTIME_PASSWORD: ${RUNTIME_PASSWORD:?}
+      TWERZ_OBJECT_KEY: ${API_KEY:?}
+      TWERZ_OBJECT_SECRET: ${API_SECRET:?}
+    healthcheck:
+      test: [CMD,python,-c,"import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/ready',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+  scanner:
+    image: ${SCAN_IMAGE:?}
+    network_mode: service:api
+    volumes: ["${SCAN_DIR:?}:/var/lib/clamav:ro"]
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+  worker:
+    <<: *core
+    profiles: [jobs]
+    environment:
+      <<: *storage
+      TWERZ_WORKER_PASSWORD: ${WORKER_PASSWORD:?}
+      TWERZ_OBJECT_KEY: ${WORKER_KEY:?}
+      TWERZ_OBJECT_SECRET: ${WORKER_SECRET:?}
+    command: [python,-m,twerz.worker]
+    stop_grace_period: 45s
+    healthcheck:
+      test: [CMD,python,-m,twerz.worker,--health]
+      interval: 30s
+      timeout: 10s
+  web:
+    <<: *hardening
+    image: ${WEB_IMAGE:?}
+    networks: [edge]
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["${BIND_IP:?}:443:8443"]
+    volumes:
+      - "./tls.conf:/etc/nginx/release/tls.conf:ro"
+      - "${TLS_DIR:?}/chain.pem:/run/tls/chain.pem:ro"
+      - "${TLS_DIR:?}/key.pem:/run/tls/key.pem:ro"
+    healthcheck:
+      test: [CMD,wget,-q,-O,/dev/null,http://127.0.0.1:8080/api/health/ready]
+      interval: 15s
+      timeout: 5s
+networks:
+  private: {}
+  edge: {}

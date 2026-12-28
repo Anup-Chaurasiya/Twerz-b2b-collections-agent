@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 
+from twerz import objects
 from twerz.adapters.database import database
 from twerz.config import Settings
 from twerz.identity import authorize, digest, exchange, token
@@ -56,6 +57,9 @@ class Invite(BaseModel):
 
 
 class Business(BaseModel):
+    results_enabled: bool = False
+    review_enabled: bool = False
+    simulated_mail: bool = False
     bid: UUID
     name: str
     role: str
@@ -98,7 +102,12 @@ def session(c: Connection, r: Request, write: bool = True) -> Profile:
     if write and r.headers.get("x-csrf-token") != csrf:
         raise HTTPException(403, "Refresh before continuing")
     choices = [
-        Business(**item)
+        Business(
+            **item,
+            results_enabled=objects.allowed(item["bid"]),
+            review_enabled=objects.allowed(item["bid"], "REVIEW"),
+            simulated_mail=not r.app.state.deployed,
+        )
         for item in c.execute(text("select * from choices()")).mappings()
     ]
     if row.selected:
