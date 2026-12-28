@@ -1,0 +1,147 @@
+#root { container-type: inline-size }
+* { box-sizing: border-box }
+body { color: #142e2b; background: #f5f7f5; font: 15px/1.45 "Segoe UI", Arial, sans-serif }
+button, select, summary { font: inherit; color: inherit; background: none; border: none; cursor: pointer; min-height: 44px; padding: 0 }
+button, .logo, header, .bar, .switch, .sync, .identity, .action, .top, .placeholder { display: flex; gap: 10px; align-items: center }
+button { justify-content: center; font-weight: 600; transition: background .16s }
+:focus-visible { outline: 3px solid #2683e4; outline-offset: -3px }
+svg { flex: none }
+.lab { display: grid; grid-template-columns: 228px minmax(0,1fr); min-height: 100vh }
+aside { background: #102f2d; color: white; padding: 26px 16px; display: flex; flex-direction: column; gap: 12px }
+.logo { font-size: 21px; letter-spacing: -.7px; font-weight: 650; padding: 0 8px 40px }
+small { display: block; color: #a7c4bc; letter-spacing: 1.5px; font-weight: 600; text-transform: uppercase; font-size: 11px; margin: 0 10px }
+nav button { width: 100%; padding: 0 14px; gap: 14px; border-radius: 8px; color: #d6e5df; margin-bottom: 6px }
+nav button:hover, nav [aria-pressed=true] { background: #214a44; color: #abf2cf }
+nav span { margin-left: auto; font-size: 13px }
+.scenario { margin-top: auto }
+select { margin: 10px 0; width: 100%; padding: 0 10px; border-radius: 8px; background: #1c423e; color: white; border: 1px solid #44605b }
+.identity { border-top: 1px solid #36514e; padding: 20px 8px 0 }
+.identity sub { color: #bbd4ce; margin: 0 }
+header { padding: 0 4%; background: white; height: 74px; border-bottom: 1px solid #dee5e1 }
+header span, .reason span, em { background: #eef2f0; color: #475e58; font-size: 13px; border-radius: 6px; padding: 4px 8px; font-style: normal; font-weight: 600 }
+time, .top button { margin-left: auto }
+time, .sync, sub, .placeholder { color: #596e69; font-size: 14px; font-weight: 400 }
+.page { margin: auto; max-width: 1290px; padding: 38px 4% }
+.bar { justify-content: space-between }
+h1,h2,p { margin: 0 }
+h1 { font-size: 32px; font-weight: 650; letter-spacing: -1px }
+.switch { padding: 3px; border: 1px solid #dce3df; border-radius: 10px; background: #ebefec; gap: 0 }
+.switch button { border-radius: 7px; font-size: 14px; gap: 7px; padding: 0 15px; color: #50645f }
+.switch [aria-pressed=true] { color: #005d48; background: white; box-shadow: 0 1px 4px #12262124 }
+.sync { margin: 3px 0 26px; gap: 6px }
+.sync svg { color: #007659; width: 16px }
+section { background: white; border: 1px solid #dfe6e2; border-radius: 15px; box-shadow: 0 3px 9px #12352804 }
+h2 { font-size: 18px; letter-spacing: -.4px; font-weight: 650 }
+.queue>h2 { padding: 21px 24px }
+em { margin-left: 6px; vertical-align: 2px }
+.row { padding: 26px 24px; width: 100%; border-top: 1px solid #e6ebe8; display: grid; text-align: left; grid-template-columns: 44px minmax(0,1.5fr) minmax(155px,1fr) auto 165px; gap: 16px }
+.row:hover,.row[aria-expanded=true] { background: #f0f9f5 }
+.row[aria-expanded=true] { box-shadow: inset 3px 0 #007354 }
+b { background: #d8efe7; color: #1a6252; font-size: 14px; display: grid; place-items: center; border-radius: 50%; width: 42px; height: 42px }
+.pair:first-of-type b { color: #74492d; background: #fae8d9 }
+.pair:nth-of-type(3) b { color: #505382; background: #e6e8f8 }
+strong, .invoice h2 { overflow-wrap: anywhere }
+.buyer strong { font-size: 16px; letter-spacing: -.2px }
+sub { display: block; margin-top: 5px; line-height: 1.4 }
+.sum { text-align: right; font-size: 18px; letter-spacing: -.35px; margin-right: 10px }
+.sum, .money { font-variant-numeric: tabular-nums }
+.reason sub { margin-top: 9px }
+.pair:nth-of-type(-n+2) .reason span { background: #fff1d9; color: #8a4a07 }
+.action,.more { color: #006a53; font-size: 14px; justify-content: center }
+.action { border-radius: 8px; min-height: 44px; background: #eaf6f0; padding: 6px 10px }
+.pair:first-of-type .action,.primary,summary { background: #006a53; color: white }
+.row:hover .action,.primary:hover,summary:hover { background: #004f3e; color: white }
+.more { width: 100%; border-top: 1px solid #e6ebe8; height: 60px }
+.more:hover { text-decoration: underline }
+.work { position: relative }
+.invoice,.notice { padding: 26px 30px; animation: reveal .18s ease-out }
+@keyframes reveal { from { opacity: .5; transform: translateY(4px) } }
+@media (prefers-reduced-motion:reduce) { * { animation: none!important; transition: none!important } }
+.invoice:focus { outline: none }
+.invoice h2 { font-size: 23px; letter-spacing: -.6px }
+.top { font-weight: 600; color: #006a53; margin: -12px 0 12px }
+.top button { width: 44px; border-radius: 50%; background: #f2f6f4 }
+.money { display: flex; gap: 12%; margin: 24px 0 16px; color: #526661; font-size: 14px }
+.money strong { display: block; font-size: 29px; letter-spacing: -1px; color: #142e2b }
+.money div+div strong { color: #995007 }
+.meter { height: 7px; background: #e8efeb; border-radius: 10px; overflow: hidden }
+.meter:before { content: ''; display: block; width: 37.5%; background: #168568; height: 100% }
+p,.facts,details { color: #415953; line-height: 1.6; margin: 18px 0 }
+.primary,summary { width: fit-content; padding: 11px 18px; border-radius: 8px; font-weight: 600 }
+summary { margin-bottom: 14px }
+.focus.chosen .queue { max-width: 670px; margin: auto; border: none }
+.focus.chosen .queue>:not(.pair), .focus.chosen .row { display: none }
+@container (min-width:901px) {
+  .split .queue { width: 47% }
+  .split .invoice,.placeholder { position: absolute; right: 0; top: 0; width: 51% }
+  .placeholder { flex-direction: column; justify-content: center; height: 310px }
+  .placeholder svg { width: 34px; height: 34px }
+}
+@container (max-width:1199px) {
+  .lab { grid-template-columns: 192px minmax(0,1fr) }
+  .logo { font-size: 18px; padding-left: 0 }
+  .page { padding: 24px 3% }
+}
+.split .row { grid-template-columns: minmax(0,1fr) auto; padding: 18px; gap: 14px 6px }
+.split .row b { display: none }
+.split .sum { grid-area: 1/2; margin: 0 }
+.split .action { padding: 5px 8px; gap: 4px }
+@container (max-width:1199px) {
+  .row { grid-template-columns: minmax(0,1fr) auto; padding: 18px; gap: 14px 6px }
+  .row b { display: none }
+  .sum { grid-area: 1/2; margin: 0 }
+}
+@container (max-width:900px) {
+  .lab { display: block }
+  aside { padding: 8px 4%; flex-direction: row; align-items: center; justify-content: space-between }
+  .logo { padding: 0 }
+  .logo svg { width: 24px }
+  nav,small,.identity,time,.placeholder { display: none }
+  select { width: 120px; margin: 0; font-size: 14px }
+  header { height: 48px; justify-content: space-between; font-size: 14px }
+  .page { padding: 18px 4% }
+  h1 { font-size: 26px }
+  .switch button { padding: 0 10px }
+  .switch svg { display: none }
+  .sync { margin: 4px 0 16px; font-size: 13px }
+  .queue>h2 { padding: 16px; font-size: 16px }
+  .row,.split .row { padding: 16px 12px; gap: 14px 4px }
+  .invoice,.notice { padding: 18px 15px }
+  .split .invoice { border-radius: 0; border-width: 1px 0 0; background: #fbfdfc }
+  .buyer strong,.sum { font-size: 15px }
+  sub,.reason span,.action { font-size: 12px }
+  .action { padding: 6px; gap: 4px }
+  .action svg { width: 16px }
+  .money { gap: 9%; flex-wrap: wrap }
+  .money strong { font-size: 24px }
+  .queue:has(.pair:nth-of-type(4))::after { content: ''; display:block; height: 10px }
+}
+@container (max-width:355px) {
+  .row,.split .row { display: flex; flex-direction: column; align-items: stretch; gap: 10px }
+  .sum { text-align: left }
+  aside,header,.bar { flex-wrap: wrap; height: auto }
+}
+.back { color: #006a53 }
+.legend { display: flex; justify-content: space-between; color: #536862; margin-top: 6px; font-size: 13px }
+.legend span:first-child { color: #006a53 }
+.buyer strong { font-weight: 600 }
+@container (max-width:900px) {
+  .action,sub { font-size: 13px }
+  .row,.split .row { grid-template-columns: minmax(0,1fr) minmax(115px,auto) }
+  .action { max-width: 135px; justify-self: end; text-align: center }
+  .split .action { padding: 5px }
+}
+@container (min-width:901px) and (max-width:1060px) {
+  .split .row { padding: 14px 10px }
+  .split .action { max-width: 126px }
+  .split .invoice { padding: 22px 16px }
+  .money { gap: 8% }
+}
+@container (max-width:355px) {
+  .action { max-width: none }
+  .legend { flex-wrap: wrap }
+}
+@container (max-width:300px) {
+  .row,.split .row { display: flex }
+}
+
