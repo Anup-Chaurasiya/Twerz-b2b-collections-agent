@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VasooliGuard by Twerz · Interactive concept</title>
+<style>
+@font-face{font-family:DM;src:url(../../apps/web/public/fonts/dm-sans.woff2)}
+@font-face{font-family:News;src:url(../../apps/web/public/fonts/newsreader.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#f8f7f2;color:#102b27;font:16px/1.5 DM,sans-serif}
+header,main,footer{width:min(1120px,90%);margin:auto}
+header,footer,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:20px 0;border-bottom:1px solid #cdd0bf}
+.brand{display:flex;align-items:center;gap:9px;font-size:22px;letter-spacing:-1px;font-weight:750}
+a{color:#006653;font-weight:600;text-underline-offset:4px}
+small,footer,p{color:#50645c}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:6%;align-items:center;padding:clamp(48px,7vw,100px) 0}
+h1,h2{font:455 clamp(52px,5.7vw,80px)/1.02 News,serif;letter-spacing:-.045em;margin:22px 0}
+h1 span,.label{color:#006653}
+.label{font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:1.5px}
+.intro p{font-size:19px;max-width:42ch}
+button{font:600 15px DM,sans-serif;cursor:pointer;min-height:46px;border:0;border-radius:9px;color:white;background:#006653;padding:12px 18px}
+button:hover{background:#004f42}
+:focus-visible{outline:3px solid #a23f21;outline-offset:3px}
+article{background:white;border:1px solid #cdd0bf;border-radius:18px;box-shadow:0 18px 50px #102b2710;overflow:hidden}
+.top{background:#102b27;color:white;padding:24px 28px}
+.top small{color:#d4e8dd}
+.top .row{align-items:end;flex-wrap:wrap}
+.top b{font-size:clamp(28px,3vw,40px);letter-spacing:-.04em;display:block}
+.top .row>div:last-child{text-align:right}
+nav{gap:4px;background:#edf0e9;padding:6px}
+nav button{flex:1;padding:8px 2px;font-size:14px;background:none;color:#50645c}
+nav button:hover,nav button[aria-pressed=true]{background:white;color:#006653;box-shadow:0 1px 4px #102b271a}
+.story{padding:24px 28px}
+h3{font-size:21px;margin:4px 0;letter-spacing:-.03em}
+.story p{margin:6px 0 22px;min-height:3em}
+.story .row{border-top:1px solid #dde2da;padding-top:18px;flex-wrap:wrap}
+#effect{display:block;font-size:19px}
+#stage{font-size:14px;color:#a23f21;font-weight:650}
+h2{font-size:clamp(36px,4vw,54px)}
+section+section,footer{border-top:1px solid #cdd0bf;padding:20px 0}
+.examples{display:grid;grid-template-columns:1fr 1fr;gap:6%}
+.examples p{margin:8px 0}
+footer{font-size:14px;flex-wrap:wrap}
+@media(max-width:850px){
+.hero,.examples{display:block}
+.hero{padding:20px 0}
+.intro p{font-size:16px;margin:10px 0 12px}
+h1{font-size:clamp(39px,9.5vw,58px);margin:14px 0}
+header{padding:14px 0;font-size:14px}
+.brand{font-size:19px}
+.story,.top{padding:16px}
+.story p{font-size:15px;min-height:0;margin-bottom:14px}
+.examples div{margin-top:26px}
+nav button{font-size:13px}
+.story button{font-size:14px;padding:10px}
+}
+</style>
+<header><div class="brand"><img src="../../apps/web/public/twerz.svg" width="32" alt="">VasooliGuard</div><a href="#more">More cases ↓</a></header>
+<main>
+<section class="hero">
+<div class="intro">
+<div class="label">Twerz · For small manufacturers</div>
+<h1>Your buyer says<br>they’ve paid.<br><span>What’s still due?</span></h1>
+<p>Check bank receipts, track promises and see when to pause follow-up.</p>
+<small>Interactive example · Fictional records only</small>
+</div>
+<article aria-label="Try an invoice">
+<div class="top"><small>DEMO-240 &nbsp; / &nbsp; Buyer A</small>
+<div class="row"><div><small>Still owed</small><b id="amount">₹2,40,000</b></div><div><small>Invoice due<br>2 Dec 2026</small></div></div></div>
+<nav aria-label="Invoice events"><button aria-pressed="false">1. Promise</button><button aria-pressed="true">2. Claim</button><button aria-pressed="false">3. Verified</button></nav>
+<div class="story"><div aria-live="polite" aria-atomic="true">
+<div id="stage"></div><h3 id="event"></h3><p id="reason"></p></div>
+<div class="row"><div><small>Verified on this bill</small><b id="effect"></b></div><button id="next"></button></div></div>
+</article>
+</section>
+<section id="more">
+<div class="label">Two more decisions</div>
+<h2>Which invoice needs you today?</h2>
+<div class="examples">
+<div><h3>₹50,000 open · ₹20,000 missed</h3><p>Buyer B promised ₹50,000 and paid ₹30,000 against an ₹80,000 bill. Review the missed amount separately from the balance.</p><a href="ui06/after-invoices-080-360.png">View the sample invoice →</a></div>
+<div><h3>₹30,000 waiting for a challan</h3><p>Buyer C needs proof of delivery. Pause reminders, assign the missing document and check acknowledgement before closing the issue.</p><a href="ui06/after-buyers-1366.png">See the sample buyer list →</a></div>
+</div>
+</section></main>
+<footer>Local concept · CSV workflow · No live sync or messages<a href="#">Back to top ↑</a></footer>
+<script>
+const events = [
+  ['15 Dec · Promise recorded','₹1,00,000 promised for Friday','The promise sets a date to check. The full ₹2,40,000 remains open.','See the claim →'],
+  ['18 Dec · Follow-up paused','₹1,00,000 reported','A screenshot alone leaves ₹2,40,000 open. Check the bank before calling.','See bank check →'],
+  ['18 Dec · Allocation approved','₹1,00,000 verified in the bank','The owner approved the allocation. ₹1,40,000 remains open. Resolve the claim before lifting the hold.','Start again ↺']
+]
+const buttons=document.querySelectorAll('nav button')
+const get=id=>document.getElementById(id)
+function show(i){
+  buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+  const [stage,title,reason,next]=events[i]
+  get('stage').textContent=stage
+  get('event').textContent=title
+  get('reason').textContent=reason
+  get('effect').textContent=i===2?'₹1,00,000':'₹0'
+  get('amount').textContent=i===2?'₹1,40,000':'₹2,40,000'
+  get('next').textContent=next
+  get('next').onclick=()=>show((i+1)%3)
+}
+buttons.forEach((b,i)=>b.onclick=()=>show(i))
+show(1)
+</script>
+</html>
+
