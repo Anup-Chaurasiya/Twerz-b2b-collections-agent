@@ -1,0 +1,69 @@
+.directory { container-type: inline-size; }
+.directory .day-title { margin-bottom: 0; }
+.directory .day-title + p { margin: 6px 0 22px; font-size: 14px; }
+.directory-tools { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; }
+.directory-tools label { position: relative; min-width: 0; }
+.directory-tools svg { position: absolute; top: 15px; left: 14px; color: var(--muted); }
+.directory .directory-tools input[type=search] { padding-left: 42px; height: 48px; margin: 0; }
+.directory .directory-tools select, .directory-tools button {
+  width: auto; margin: 0; padding: 10px 14px; border: 1px solid var(--rule);
+  border-radius: 8px; background: white; color: var(--ink); font-size: 14px; min-height: 44px;
+}
+.directory-tools button[aria-pressed=true], .directory-tools button:hover { background: var(--wash); color: var(--green); border-color: var(--green); }
+.result-count { margin: 20px 0 10px; font-size: 14px; color: var(--muted); }
+.register { background: white; border: 1px solid var(--line); border-radius: 12px; }
+.register-head, .directory .register a {
+  display: grid; align-items: center; gap: 18px; padding: 16px 20px;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) 126px minmax(130px,auto) 18px;
+  text-decoration: none; border-radius: 10px; font-size: 15px;
+}
+.register-head { color: var(--muted); background: var(--paper); font-size: 13px; font-weight: 600; }
+.directory .register a { border-top: 1px solid var(--line); color: var(--ink); border-radius: 0; }
+.register > * > :nth-child(4) { text-align: right; }
+.register a:hover, .register a:focus { background: var(--wash); }
+.register a > span:first-child b { color: var(--green); font-size: 16px; }
+.register small { display: block; margin: 4px 0 0; font-weight: 450; font-size: 13px; }
+.register .conflict { color: var(--rust); font-weight: 620; }
+.register .compact { display: none; }
+.no-results { padding: 32px 16px; text-align: center; }
+.no-results button { margin: 8px; }
+@container (max-width: 730px) {
+  .directory-tools { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .directory-tools label { grid-column: 1/-1; }
+  .directory .directory-tools :is(button,select) { padding-inline: 6px; }
+  .register-head, .directory .register svg { display: none; }
+  .directory .register a { grid-template-columns: minmax(0,1fr) auto; gap: 5px 10px; padding: 16px 14px; }
+  .register a > span { grid-column: 1; font-size: 14px; }
+  .register a > b { grid-area: 1/2/3/3; align-self: start; }
+  .register .compact { display: inline; }
+  .register small.compact { display: block; }
+}
+.surface .access.invoice-case { padding: 0; background: none; border: none; }
+.case-head { position: sticky; top: 0; z-index: 2; padding: 14px 0 0; background: var(--paper); }
+.case-title, .case-meta, .case-head nav { display: flex; gap: 8px 18px; flex-wrap: wrap; align-items: center; }
+.case-title { justify-content: space-between; }
+.case-title h1 { margin: 0 0 4px; }
+.case-title > div:last-child { font-size: 14px; color: var(--muted); text-align: right; }
+.case-title .money { display: block; font-size: clamp(19px,3vw,28px); color: var(--ink); }
+.case-meta { margin-top: 12px; color: var(--muted); font-size: 14px; }
+.case-meta b { color: var(--rust); }
+.case-head nav { gap: 0; margin-top: 8px; border-block: 1px solid var(--rule); }
+.case-head nav button { background: none; color: var(--green); min-height: 44px; margin: 0; padding: 8px 16px; border: none; font-size: 15px; }
+.case-head nav button:hover { background: var(--wash); }
+.case-part { background: white; margin: 16px 0; padding: clamp(16px,2vw,28px); border: 1px solid var(--line); border-radius: 12px; }
+.case-part h2:first-child, .case-part > :first-child { margin-top: 0; }
+.case-part > :last-child { margin-bottom: 0; }
+@media (max-width: 600px) {
+  .case-head nav button { flex: 1; padding-inline: 2px; font-size: 14px; }
+  .case-meta { gap: 4px 12px; }
+  .case-title { align-items: start; }
+}
+@media (max-height: 540px) {
+  .case-head { position: static; }
+}
+/* Source links share the legacy entry class with the full-page sign-in view. */
+.case-part .entry { min-height: 44px; background: white; }
+.case-part :focus-visible { scroll-margin-top: 230px; }
+@media (max-height: 540px) {
+  .case-part :focus-visible, .case-part .decision-review { scroll-margin-top: 12px; }
+}
