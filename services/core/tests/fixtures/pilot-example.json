@@ -1,0 +1,18 @@
+{
+  "pilot": "29870a83-7731-449f-9e29-17eb38ac8feb",
+  "complete": true,
+  "opening_paise": 100000000,
+  "recovered_paise": 20000000,
+  "later_paise": 400000,
+  "invoices": 4,
+  "paid": 2,
+  "partial": 0,
+  "unpaid": 2,
+  "halfway_day": 9,
+  "weekly_actions": [2, 1, 1, 1],
+  "last_two_days": 1,
+  "resolved": 1,
+  "unresolved": 1,
+  "median_hours": 36,
+  "bottlenecks": {"GRN pending": 2}
+}
