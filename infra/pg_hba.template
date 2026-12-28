@@ -1,0 +1,6 @@
+# Application connections only. Keep authorised recovery access on a separate path.
+# Substitute a single environment database and the private host egress address.
+hostssl ${DATABASE} twerz_runtime,twerz_identity,twerz_worker ${HOST_IP}/32 scram-sha-256
+hostssl ${DATABASE} twerz ${MIGRATION_IP}/32 scram-sha-256
+host all all 0.0.0.0/0 reject
+host all all ::/0 reject
