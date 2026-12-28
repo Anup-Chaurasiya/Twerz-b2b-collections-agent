@@ -12,13 +12,22 @@ docker compose --env-file .env -f infra/compose.yaml run --build --rm migrate
 uv run --no-project --python 3.12.16 scripts/verify.py
 ```
 
-Start each command in a separate PowerShell terminal at the root.
+Sign-in is disabled by default. For a **synthetic local database only**, run the following in the API terminal before starting Uvicorn. Skip the invitation command if the test owner already has a business.
+
+```powershell
+$env:TWERZ_LOCAL_IDENTITY = "true"
+uv run --directory services/core --locked python -m twerz.first_owner
+```
+
+Enter `owner@example.test` at the hidden prompt. Keep the code private. Start the API in that same terminal, then the worker and web app in separate terminals at the root.
 
 ```powershell
 uv run --directory services/core --locked uvicorn twerz.api:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log
 uv run --directory services/core --locked python -m twerz.worker
 npm.cmd --prefix apps/web run dev
 ```
+
+Open [localhost](http://localhost:5173/), select `owner@example.test` and click **Continue**. For first use, paste the code, check **I’m setting up a new business**, enter a synthetic name and language, then accept. If sign-in is still disabled, restart the API with the flag set and refresh the page. See [local access](docs/ACCESS.md) for logout and disabling test accounts.
 
 ## Linux
 

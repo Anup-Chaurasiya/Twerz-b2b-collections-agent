@@ -1,0 +1,41 @@
+.surface .gate.account { max-width: 70rem; padding: 0; border: 0; background: none; container-type: inline-size; }
+.account-layout, .account-settings { display: grid; gap: 20px; align-items: start; grid-template-columns: minmax(0,1fr); }
+@container (min-width: 780px) {
+  .account-layout:has(> :nth-child(2)) { grid-template-columns: 1fr 1fr; }
+}
+.account-panel, .today .daily-review, main.health {
+  background: white; border: 1px solid var(--line); border-radius: var(--curve);
+  padding: clamp(18px, 3cqi, 30px);
+}
+.account-layout > div { min-width: 0; }
+.account .account-panel h2 { font: 480 26px/1.2 var(--heading); letter-spacing: -.02em; }
+.account-panel h3 { font-size: 16px; margin: 22px 0 0; }
+.account .account-panel p { margin: 8px 0 16px; font-size: 14px; }
+.account .account-panel .role-help { margin: 0; }
+.current-business, .locale-options, .operations .tools, .operations .line, .daily-review .line, .health-title {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.current-business { margin-top: 20px; }
+.current-business span { text-transform: capitalize; color: var(--green); background: var(--wash); padding: 3px 10px; border-radius: 6px; font-size: 14px; }
+.account .locale-options button { min-width: auto; background: white; border: 1px solid var(--rule); color: var(--ink); padding: 10px 14px; }
+.account .locale-options button:hover, .account .locale-options button[aria-pressed=true] { background: var(--wash); border-color: var(--green); color: var(--green-dark); }
+.account .account-panel details { margin-top: 16px; }
+.account .operations fieldset { padding: 12px 0 0; border: 0; margin: 0; }
+.operations legend { position: absolute; clip-path: inset(50%); }
+.operations .line, .daily-review .line, .health-title { justify-content: space-between; }
+.account .operations strong, .today .daily-review strong { font: 600 16px "DM Sans",sans-serif; margin: 0; user-select: auto; }
+.account .operations .reason { color: var(--rust); }
+.operations small, .today .daily-review small { display: block; margin: 8px 0; font: inherit; font-size: 14px; color: var(--muted); }
+.operations label, .operations .tools { display: block; margin-top: 16px; }
+.account .operations .tools { display: flex; }
+.account .operations .language { color: var(--green); background: none; text-decoration: underline; }
+.today .daily-review { display: block; margin-top: 20px; padding-block: 6px; }
+.today .daily-review > div { padding-block: 12px; border-top: 1px solid var(--line); }
+main.health { max-width: 38rem; width: calc(100% - 32px); margin: 8vh auto; }
+.health .brand { padding: 0; margin-bottom: 36px; }
+.health-title h1 { font: 470 clamp(28px,5vw,40px)/1.1 var(--heading); }
+.health-title button { min-width: 76px; background: var(--green); }
+.health p, .health footer { color: var(--muted); }
+.health footer { font: 14px/1.7 "DM Sans",sans-serif; }
+.health a { display: inline-block; color: var(--green); padding-block: 12px; }
+.health :focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }

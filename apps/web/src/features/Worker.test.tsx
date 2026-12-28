@@ -11,11 +11,11 @@ const dead = {
   error_code: 'lease_expired', dead_at: '2026-12-18T09:00:00Z',
 }
 
-function open() {
+function open(summary = false) {
   render(<QueryClientProvider client={new QueryClient()}>
-    <Worker bid="one" csrf="test" />
+    <Worker {...(summary ? { day: '2026-12-18' } : { operations: true as const })} bid="one" csrf="test" />
   </QueryClientProvider>)
-  fireEvent.click(screen.getByText('Daily summary & worker controls'))
+  fireEvent.click(screen.getByText(summary ? 'Daily summary' : 'Background tasks'))
 }
 
 it('requires a reason and reuses the redrive request on a lost response', async () => {
@@ -28,6 +28,7 @@ it('requires a reason and reuses the redrive request on a lost response', async 
   })
   open()
   const retry = await screen.findByText('Requeue failed job')
+  fireEvent.change(screen.getByLabelText('Reason for change'), { target: { value: '   ' } })
   expect(retry.hasAttribute('disabled')).toBe(true)
   fireEvent.change(screen.getByLabelText('Reason for change'), { target: { value: 'Reviewed' } })
   fireEvent.click(retry)
@@ -60,9 +61,20 @@ it('shows the owner totals and confirms a pause from refreshed state', async () 
     })
   })
   open()
+  open(true)
   await screen.findByText('₹3,50,000 outstanding')
   screen.getByText(/Claims and bank checks 2/)
   fireEvent.change(screen.getByLabelText('Reason for change'), { target: { value: 'Review' } })
-  fireEvent.click(screen.getByText('Pause worker'))
-  await screen.findByText('Resume worker')
+  fireEvent.click(screen.getByText('Pause reviews'))
+  await screen.findByText('Resume reviews')
+})
+
+it('withholds a previous day’s totals while waiting for the new summary', async () => {
+  vi.stubGlobal('fetch', async () => Response.json({ ...dead,
+    summary: { day: '2026-12-17', updated: '2026-12-17T09:00:00Z', outstanding: '35000000' },
+  }))
+  open(true)
+  await screen.findByText('Today’s summary is pending.')
+  expect(screen.queryByLabelText('Reason for change')).toBeNull()
+  expect(screen.queryByText(/outstanding/)).toBeNull()
 })
