@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { components } from '../schema'
 import { checked, date, rupees } from './amounts'
 
@@ -18,13 +18,20 @@ const stages = {
 
 export function Issues({ info, role, csrf, reload }: Props) {
   const [error, setError] = useState('')
+  const [reading, setReading] = useState('')
   const [busy, setBusy] = useState(false)
   const [image, setImage] = useState<{ id: string, url: string, scan?: S['Scan'], scanId?: string, history?: S['ScanReview'][] }>()
+  const section = useRef<HTMLElement>(null)
+  const preview = useRef<HTMLDivElement>(null)
   const url = image?.url
   const [retry, setRetry] = useState<{ payload: string, id: string, file?: File }>()
   useEffect(() => {
     if (!url) return
-    const timer = setTimeout(() => setImage(undefined), 120000)
+    preview.current?.focus()
+    const timer = setTimeout(() => {
+      setImage(undefined)
+      setError('Private preview expired. Open the proof again to continue.')
+    }, 120000)
     return () => { clearTimeout(timer); URL.revokeObjectURL(url) }
   }, [url])
 
@@ -37,6 +44,14 @@ export function Issues({ info, role, csrf, reload }: Props) {
       },
     })
     if (!response.ok) {
+      if (response.status === 410) {
+        setImage(undefined)
+        throw Error('Private access expired. Open the proof again and repeat any scan.')
+      }
+      if ([403, 404].includes(response.status)) {
+        setImage(undefined)
+        throw Error('Proof or case unavailable. Refresh to check access.')
+      }
       const detail = (await response.json().catch(() => ({}))).detail
       throw Error(typeof detail === 'string' ? detail : 'Check the evidence and try again.')
     }
@@ -48,14 +63,23 @@ export function Issues({ info, role, csrf, reload }: Props) {
     setError('')
     try { await work() }
     catch (e) { setError(e instanceof TypeError ? 'Connection lost. Retry the same action.' : (e as Error).message) }
-    finally { setBusy(false) }
+    finally { setBusy(false); setReading('') }
   }
 
-  function view(id: string) {
+  function view(id: string, download = false) {
+    setReading(download ? 'Preparing private download…' : 'Checking access…')
     void run(async () => {
       const ticket = await (await post('/ticket/' + id, '{}')).json()
       const blob = await (await post('/read', JSON.stringify(ticket))).blob()
-      setImage({ id, url: URL.createObjectURL(blob) })
+      if (!section.current) return
+      if (blob.type !== 'image/png') throw Error('Unreadable proof. Request a clear PNG.')
+      const url = URL.createObjectURL(blob)
+      if (!download) return setImage({ id, url })
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'private-proof.png'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     })
   }
 
@@ -66,30 +90,33 @@ export function Issues({ info, role, csrf, reload }: Props) {
       const upload = data.get('file')
       const file = upload instanceof File ? upload : undefined
       data.delete('file')
-    const corrections: Record<string, string> = {}
-    if (document && image?.id === document && image.scanId) {
-      for (const field of ['buyer', 'invoice', 'date', 'amount']) {
-        const value = String(data.get('correct-' + field) ?? '').trim()
-        if (value) corrections[field] = value
-        data.delete('correct-' + field)
+      const corrections: Record<string, string> = {}
+      if (document && image?.id === document && image.scanId) {
+        for (const field of ['buyer', 'invoice', 'date', 'amount']) {
+          const value = String(data.get('correct-' + field) ?? '').trim()
+          if (value) corrections[field] = value
+          data.delete('correct-' + field)
+        }
       }
-    }
-    const fields = { invoice: info.id, version: info.version, action, issue, document, ...Object.fromEntries(data),
-      ...(document && image?.id === document && image.scanId ? { scan_id: image.scanId, corrections } : {}) }
+      const fields = { invoice: info.id, version: info.version, action, issue, document, ...Object.fromEntries(data),
+        ...(document && image?.id === document && image.scanId ? { scan_id: image.scanId, corrections } : {}) }
       const payload = JSON.stringify(fields)
       const id = retry?.payload === payload && retry.file === file ? retry.id : crypto.randomUUID()
       setRetry({ payload, id, file })
       void run(async () => {
         if (file && (file.type !== 'image/png' || file.size > 2097152)) throw Error('Select a PNG up to 2 MiB.')
+        if (file) setReading('Scanning proof before attachment…')
         await post(file ? '/proof' : '', JSON.stringify({ ...fields, request_id: id }), file)
         await reload()
       })
     }
   }
   const member = (id: string) => info.members[id] ?? 'Former member · ' + id.slice(0, 8)
-  const edit = role !== 'viewer'
-  return <section className="issues">
+  const edit = role === 'owner' || role === 'operator'
+  return <section className="issues" ref={section}>
     <h2>Documents & disputes</h2>
+    {!info.issues.length && !info.related_issues.length && <p>No document issues recorded for this invoice.</p>}
+    {reading && <p role="status">{reading}</p>}
     {info.issue_hold && <p className="notice">Routine reminders paused. Receipts can still be recorded.</p>}
     {info.related_issues.map(e => <p className="notice" key={e.request_id}>
       {e.reason} · Entire buyer · <Link to={'/invoices/' + e.invoice}>Review evidence on {info.position.choices[e.invoice][0]}</Link>
@@ -104,12 +131,20 @@ export function Issues({ info, role, csrf, reload }: Props) {
         const acknowledged = last.action === 'acknowledge'
         const needsEvidence = acknowledged && decision && !last.decision
         const challan = first.reason === 'Missing signed challan'
+        const copies = events.filter(e => e.action === 'attach')
+        const step = !assigned ? 'Assign responsibility' : last.action === 'assign' ? 'Attach proof'
+          : last.action === 'attach' ? 'Check the latest proof' : acknowledged && !needsEvidence ? 'Owner approval' : 'Confirm acknowledgement'
         return <section key={id} className="case">
-          <h3>{first.reason}</h3>
-          <p>{closed ? 'Resolved' : 'On hold'} · {first.scope === 'buyer' ? 'Entire buyer' : info.current.bill}</p>
-          {assigned?.assignee && <p>{assigned.note} · {member(assigned.assignee)} · Due {date(assigned.deadline!)}</p>}
+          <div className="issue-title">
+            <div><h3>{first.reason}</h3>
+              {assigned?.assignee && <p>{assigned.note} · {member(assigned.assignee)} · Due {date(assigned.deadline!)}</p>}
+            </div>
+            <b>{closed ? 'Resolved' : 'On hold'} · {first.scope === 'buyer' ? 'Entire buyer' : info.current.bill}</b>
+          </div>
+          <div className={closed || !edit ? '' : 'case-columns'}>
+          <div className="proof-log">
           <h4>Evidence timeline</h4>
-          {events.map(event => <div className="record" key={event.request_id}>
+          {[...events].reverse().map(event => <div className="record" key={event.request_id}>
             <b>{stages[event.action]}</b>{event.day && ' · ' + date(event.day)}
             {event.accepted_by && <div>Confirmed by {event.accepted_by}</div>}
             {event.decision && <div>{event.decision}</div>}
@@ -120,11 +155,16 @@ export function Issues({ info, role, csrf, reload }: Props) {
             {event.check && <div>{event.check}</div>}
             {event.note && <div>{event.note}</div>}
             <small>{checked(event.at)} · {member(event.actor)} · {rupees(event.balance)} open</small>
+            {event.action === 'attach' && <small>Scan passed · {copies.indexOf(event) === 0 ? 'Original' : 'Replacement'} · Version {copies.indexOf(event) + 1}</small>}
             {event.action === 'attach' && edit && <button type="button" onClick={() => view(event.request_id)}>View private proof</button>}
-            {image?.id === event.request_id && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,16rem),1fr))', gap: '1rem' }}>
-              <img src={image.url} alt="Private document preview" />
+            {image?.id === event.request_id && <div className="private-proof" ref={preview} tabIndex={-1}>
+              <small>Private preview · closes after two minutes</small>
+              <button type="button" className="secondary" onClick={() => setImage(undefined)}>Close proof</button>
+              <button type="button" className="secondary" onClick={() => view(event.request_id, true)}>Download private PNG</button>
+              <img onError={() => { setImage(undefined); setError('Unreadable proof. Request a clear PNG.') }} src={image.url} alt="Private document preview" />
               <div><button type="button" onClick={() => void run(async () => {
                 const ticket = await (await post('/ticket/' + image.id, '{}')).json()
+                setReading('Reading text locally…')
                 const scan = await (await post('/ocr', JSON.stringify(ticket))).json()
                 setImage(current => current?.url === image.url ? { ...current, scan, scanId: ticket.key } : current)
               })}>Read scan locally</button>
@@ -140,39 +180,23 @@ export function Issues({ info, role, csrf, reload }: Props) {
                 {Object.entries(h.corrections).map(([field, value]) => <p key={field}>Corrected {field} · {value}</p>)}
                 <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{h.original.source}</pre>
               </details>)}
+              {image.scan && !image.scan.document.fields.length && <p>No fields detected. Check the image manually or attach a clearer copy.</p>}
               {image.scan && <><p>Check each field against page 1. Enter corrections before preparing the preview.</p>
                 {image.scan.document.fields.map(f => <p key={f.field}>{f.field} · <mark>{f.source.quote}</mark></p>)}
                 <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{image.scan.source}</pre></>}
               </div>
             </div>}
           </div>)}
-          {!closed && edit && <>
-            {!acknowledged && <details open={!assigned}><summary>{assigned ? 'Reassign issue' : 'Assign issue'}</summary>
-              <form onSubmit={submit('assign', id)}>
-                <label>Responsibility<input name="note" defaultValue={challan ? 'Dispatch' : ''} required /></label>
-                <label>Responsible member<select name="assignee" required defaultValue="">
-                  <option value="">Choose a teammate</option>
-                  {Object.entries(info.members).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select></label>
-                <label>Deadline<input type="date" name="deadline" min={info.business_date} required /></label>
-                <button>Save assignment</button>
-              </form>
-            </details>}
-            {assigned && last.action !== 'acknowledge' && <details open={last.action === 'assign'}>
-              <summary>Attach proof</summary>
-              <form onSubmit={submit('attach', id)}>
-                <label>Buyer reference on proof<input name="buyer" required /></label>
-                <label>Invoice number on proof<input name="bill" required /></label>
-                <label>Document type and number<input name="note" required /></label>
-                <label>Static PNG · up to 2 MiB<input type="file" accept="image/png" name="file" required /></label>
-                <button>Scan and attach</button>
-              </form>
-            </details>}
+          </div>
+          {!closed && edit && <div className="proof-task">
+            <h4>{step}</h4>
+            <p>{rupees(info.current.principal)} still owed. Resolving this issue leaves the balance unchanged.</p>
             {last.action === 'attach' && <form onSubmit={submit('preview', id, last.request_id)}>
               {image?.id === last.request_id && image.scan && <fieldset key={image.scanId}>
                 <legend>Scan corrections · leave unchanged fields blank</legend>
                 {['buyer', 'invoice', 'date', 'amount'].map(field => <label key={field}>Corrected {field}<input name={'correct-' + field} maxLength={400}/></label>)}
               </fieldset>}
+              {image?.id !== last.request_id && <button type="button" onClick={() => view(last.request_id)}>Open latest proof</button>}
               <p>Check the document number, buyer, invoice{challan && ' and signature'}. This preview stays private.</p>
               <label><input type="checkbox" name="check" value={challan ? 'Signed challan verified' : 'Document verified'} required /> Confirm matching {challan ? 'signed challan' : 'document'}</label>
               <label>Proof checks<input name="note" required /></label>
@@ -197,7 +221,29 @@ export function Issues({ info, role, csrf, reload }: Props) {
               <label>Owner resolution<input name="note" required /></label>
               <button>Approve and release this hold</button>
             </form> : <p>Awaiting owner approval</p>)}
-          </>}
+            {!acknowledged && <details open={!assigned}><summary>{assigned ? 'Reassign issue' : 'Assign issue'}</summary>
+              <form onSubmit={submit('assign', id)}>
+                <label>Responsibility<input name="note" defaultValue={challan ? 'Dispatch' : ''} required /></label>
+                <label>Responsible member<select name="assignee" required defaultValue="">
+                  <option value="">Choose a teammate</option>
+                  {Object.entries(info.members).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select></label>
+                <label>Deadline<input type="date" name="deadline" min={info.business_date} required /></label>
+                <button>Save assignment</button>
+              </form>
+            </details>}
+            {assigned && last.action !== 'acknowledge' && <details open={last.action === 'assign'}>
+              <summary>{copies.length ? 'Attach corrected proof' : 'Upload document'}</summary>
+              <form onSubmit={submit('attach', id)}>
+                <label>Buyer reference on proof<input name="buyer" required /></label>
+                <label>Invoice number on proof<input name="bill" required /></label>
+                <label>Document type and number<input name="note" required /></label>
+                <label>Static PNG · up to 2 MiB<input type="file" accept="image/png" name="file" required /></label>
+                <button>Scan and attach</button>
+              </form>
+            </details>}
+          </div>}
+          </div>
         </section>
       })}
       {edit && <details><summary>Report an issue</summary>

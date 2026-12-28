@@ -35,3 +35,22 @@ it('lets a reviewer record a dispute without a provider and retry a lost result'
   expect(send.mock.calls[0][1].body).toBe(send.mock.calls[1][1].body)
   expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({ invoice: 'bill', version: 4, action: 'open', scope: 'buyer' })
 })
+
+it('keeps conflicting findings beside the source and requires a manual amount', async () => {
+  const post = vi.fn().mockResolvedValue(Response.json({
+    amount: '3000000', day: null, reply: { language:'en', confirm:['amount'], findings:[
+      { intent:'claim', source:{ quote:'Paid part' } }, { intent:'dispute', source:{ quote:'dispute' } },
+    ] },
+  }))
+  vi.stubGlobal('fetch',post)
+  render(<Review enabled csrf="test" info={info} reload={vi.fn()} />)
+  fireEvent.click(screen.getByText('Show local suggestions'))
+  await screen.findByText(/Suggested amount/)
+  screen.getByText('Original reply')
+  expect((screen.getByLabelText(/Claim or promise/) as HTMLInputElement).value).toBe('')
+  expect((screen.getByLabelText('Decision') as HTMLSelectElement).value).toBe('')
+  fireEvent.click(screen.getByLabelText(/AI off/))
+  expect(screen.queryByText(/Suggested amount/)).toBeNull()
+  screen.getByText('Original reply')
+  expect(post).toHaveBeenCalledOnce()
+})

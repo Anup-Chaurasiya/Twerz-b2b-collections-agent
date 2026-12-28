@@ -1,10 +1,14 @@
+import { ArrowRight, CalendarDays, History, Languages, Search, X } from 'lucide-react'
+import { Amount, Day, LoadingState } from './Frame'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router'
+import { Directory, type DirectoryProps } from './Directory'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import type { components } from '../schema'
 import { checked, date, rupees } from './amounts'
-import { UnmatchedCredits } from './UnmatchedCredits'
 import { Worker } from './Worker'
+import { FirstVisit } from './FirstVisit'
+import { SessionExpired } from './session'
 import './today.css'
 
 type S = components['schemas']
@@ -16,10 +20,12 @@ const path = '/api/v1/today'
 
 async function load(bid: string): Promise<Queue> {
   const result = await fetch(path, { cache: 'no-store' })
-  if ([401, 403].includes(result.status)) throw Error('Access denied. Check your account.')
+  if (result.status === 401) throw new SessionExpired()
+  if (result.status === 403) throw Error('Access denied. Check your account.')
   if (!result.ok) throw Error('Could not load Today.')
   const data: Queue = await result.json()
   if (data.business !== bid) throw Error('Business changed. Reopen your account.')
+  if (!Array.isArray(data.buyers)) throw Error('Could not verify your invoices.')
   return data
 }
 
@@ -29,19 +35,45 @@ function Row({ item, data, business, csrf, reload, hindi, detail }: RowProps) {
   const pending = useRef<{ value: string, id: string } | null>(null)
   const { task, bills } = item
   const bill = bills.find(b => b.id === task.invoice)!
-  const member = (id?: string | null) => id ? data.team.find(m => m.id === id)?.label ?? 'Former member' : 'Unassigned'
+
   const tr = (en: string, hi: string) => hindi ? hi : en
+  const member = (id?: string | null) => id
+    ? data.team.find(m => m.id === id)?.label ?? tr('Former member', 'पूर्व सदस्य')
+    : tr('Unassigned', 'किसी को नहीं सौंपा गया')
   const history = tr('Buyer history', 'खरीदार का इतिहास')
+  const bankReview = task.action === 'verify' && task.reason === 'Bank credit awaiting review'
   const review = task.action === 'refresh' ? tr('Refresh books', 'बही अपडेट करें')
     : task.action === 'reconcile' ? tr('Review difference', 'अंतर जाँचें')
+    : bankReview ? business.role === 'viewer' ? tr('Review invoice', 'बिल जाँचें') : tr('Review bank credits', 'बैंक जमा जाँचें')
     : task.action === 'verify' ? tr('Review claim', 'भुगतान का दावा जाँचें')
     : task.action === 'promise' ? tr('Review shortfall', 'बाकी वादा जाँचें')
     : task.action === 'dispute' ? tr('Review dispute', 'विवाद जाँचें')
     : task.action === 'hold' ? tr('Review hold', 'रोक की जाँच करें')
     : tr('Review invoice', 'बिल जाँचें')
+  const reason: Partial<Record<Buyer['task']['action'], string>> = {
+    refresh: tr('Books need refreshing', 'बही अपडेट करें'),
+    reconcile: tr('File differs or invoice is missing', 'फ़ाइल अलग है या बिल नहीं मिला'),
+    hold: tr('Buyer on hold', 'संपर्क रुका है'),
+    verify: bankReview ? tr('Bank credit awaiting review', 'बैंक जमा की जाँच बाकी है') : task.reason === 'Payment claim needs bank verification'
+      ? tr('Payment reported · check bank', 'भुगतान का दावा · बैंक जाँचें') : task.reason,
+    promise: tr('Missed promise', 'वादा पूरा नहीं हुआ'),
+  }
+  const overdue = task.reason.match(/^(\d+) days? overdue$/)
+  const translated: Record<string, string> = {
+    'Due today': 'आज देय', 'Not yet due': 'अभी देय नहीं', 'Disputed invoice': 'विवादित बिल',
+    'No outstanding balance': 'कोई बकाया नहीं', 'Snoozed until tomorrow': 'कल तक रोका गया',
+    'Contact limit reached': 'संपर्क सीमा पूरी हुई', 'Promise still active': 'भुगतान का वादा अभी लागू है',
+  }
+  const label = reason[task.action] ?? (hindi && overdue ? overdue[1] + ' दिन से बकाया'
+    : hindi ? translated[task.reason] ?? task.reason : task.reason)
+  const actionLabel = business.role === 'viewer' && task.action === 'refresh' ? tr('See source', 'स्रोत देखें') : review
+  const [changed, setChanged] = useState(false)
   const canRefresh = task.action === 'refresh' && business.role !== 'viewer'
 
+  const destination = canRefresh ? '/imports' : bankReview && business.role !== 'viewer' ? '/bank' : '/invoices/' + bill.id
+
   async function save(action: S['Change']['action'], extra: { note?: string, assignee?: string } = {}) {
+    if (changed || busy) return
     if (!navigator.onLine) return setError('Offline. Nothing queued.')
     const body = { buyer: item.id, version: item.version, action, ...extra }
     const value = JSON.stringify(body)
@@ -54,7 +86,7 @@ function Row({ item, data, business, csrf, reload, hindi, detail }: RowProps) {
         body: JSON.stringify({ ...body, request_id: pending.current.id }),
       })
       if ([401, 403].includes(res.status)) return location.reload()
-      if (res.status === 409) return setError('This task changed. Refresh before continuing.')
+      if (res.status === 409) return setChanged(true)
       if (!res.ok) throw Error()
       pending.current = null
       reload()
@@ -63,22 +95,32 @@ function Row({ item, data, business, csrf, reload, hindi, detail }: RowProps) {
     } finally { setBusy(false) }
   }
 
-  return <article>
-    <div className="line"><h2>Buyer {item.name}</h2><span className="amount">{rupees(item.amount)}</span></div>
-    <div className="line meta"><span>{item.company} · {bills.length} {bills.length === 1 ? 'invoice' : 'invoices'}</span><span>Outstanding</span></div>
-    <p className="reason">{task.priority < 5 ? 'Needs attention · ' : ''}{task.reason} · {bill.bill}</p>
-    {task.action === 'promise' && <p>Promise shortfall {rupees(String(bill.shortfall))}</p>}
-    <small>CSV as of {date(bill.as_of)} · {member(item.assignee)}</small>
-    <small>Checked {checked(bill.checked)}</small>
-    <div className="tools" lang={hindi ? 'hi' : 'en'}>
-      {task.priority < 8 && <Link className="primary" to={canRefresh ? '/imports' : '/invoices/' + bill.id}>
-        {business.role === 'viewer' && task.action === 'refresh' ? tr('See source', 'स्रोत देखें') : review} <span aria-hidden="true">→</span>
-      </Link>}
-      {!detail && <Link to={'/buyers/' + item.id}>{history}</Link>}
+  return <article lang={hindi ? 'hi' : 'en'} aria-label={item.name} className="task" data-buyer={item.id}>
+    <div className="decision">
+      <div className="buyer-name">
+        <span className="initials" aria-hidden="true">{item.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('')}</span>
+        <div><h2>{item.name}</h2>
+          <small>{item.company} · {bill.bill}{bills.length > 1 && ` +${bills.length - 1}`}</small>
+          <small>{member(item.assignee)}</small>
+        </div>
+      </div>
+      <div className="reason" data-action={task.action}><span>{label}</span>
+        {task.action === 'promise' && bill.shortfall != null && <small>{tr('Short', 'कमी')}{bill.promise_due && <> · <Day value={bill.promise_due} /></>} · <Amount value={bill.shortfall} /></small>}
+      </div>
+      <div className="amount"><Amount value={item.amount} /><small>{tr('Still owed', 'कुल बकाया')}</small></div>
+      <div className="tools" lang={hindi ? 'hi' : 'en'}>
+        {task.priority < 8 && <Link className="primary" aria-label={[actionLabel, item.name, bill.bill].join(' · ')} state={{ fromToday: true }} to={destination}>
+          {actionLabel} <ArrowRight size={16} aria-hidden="true" />
+        </Link>}
+      </div>
+    </div>
+    <div className="task-footer">
+      <small className="source">CSV · {date(bill.as_of)} <span>{tr('Checked', 'जाँच')} {checked(bill.checked)}</span></small>
+      {!detail && <Link aria-label={history + ' · ' + item.name} state={{ fromToday: true }} to={'/buyers/' + item.id}><History size={15} />{history}</Link>}
     </div>
     {business.role !== 'viewer' && <details>
       <summary lang={hindi ? 'hi' : 'en'}>{tr('Manage task', 'काम प्रबंधित करें')}</summary>
-      <fieldset disabled={busy}>
+      <fieldset lang="en" disabled={busy || changed}>
         {!item.snoozed && task.priority < 8 && <button onClick={() => void save('snooze')}>{tr('Snooze until tomorrow', 'कल तक के लिए रोकें')}</button>}
         {item.snoozed && <p>Routine review paused until tomorrow.</p>}
         <form onSubmit={e => {
@@ -101,12 +143,14 @@ function Row({ item, data, business, csrf, reload, hindi, detail }: RowProps) {
           <button>{tr('Save note', 'नोट सहेजें')}</button>
         </form>
       </fieldset>
-      {error && <p role="alert">{error} <button onClick={() => location.reload()}>Refresh</button></p>}
+      {busy && <p role="status">Saving…</p>}
+      {changed && <p role="alert">This task changed. Refresh before continuing. <button onClick={() => location.reload()}>Refresh</button></p>}
+      {error && <p role="alert">{error}</p>}
     </details>}
     {detail && <>
       <h3>Outstanding by invoice</h3>
       <p>Current balance after approved entries. Promises and payment claims do not reduce the amount.</p>
-      {bills.map(b => <Link className="invoice" key={b.id} to={'/invoices/' + b.id}>
+      {bills.map(b => <Link className="invoice" state={{ fromToday: true }} key={b.id} to={'/invoices/' + b.id}>
         <div className="line">{b.bill}<b>{rupees(b.principal)}</b></div>
         <small>Due {date(b.due)} · {b.conflict ? 'Check source' : 'CSV ' + date(b.as_of)}</small>
       </Link>)}
@@ -118,56 +162,104 @@ function Row({ item, data, business, csrf, reload, hindi, detail }: RowProps) {
   </article>
 }
 
-export function Today(props: Props) {
+type Filter = {
+  all: boolean, setAll: (all: boolean) => void
+  language?: boolean, setLanguage: (hi: boolean) => void
+  lookup: string, setLookup: (text: string) => void
+}
+
+export function Today(props: Props & Partial<DirectoryProps> & { filter?: Filter }) {
   const { buyer } = useParams()
-  const [show, setShow] = useState(false)
-  const [language, setLanguage] = useState<boolean>()
+  const { pathname, state } = useLocation()
+  const navigate = useNavigate()
+  const page = pathname.replace(/\/$/, '').slice(1)
+  const [localQuery, updateQuery] = useState('')
+  const { lookup, setLookup } = props.filter ?? { lookup: localQuery, setLookup: updateQuery }
+  const [localAll, updateAll] = useState(false)
+  const [localLanguage, updateLanguage] = useState<boolean>()
+  const { all: show, setAll: setShow, language, setLanguage } = props.filter ??
+    { all: localAll, setAll: updateAll, language: localLanguage, setLanguage: updateLanguage }
   const [status, setStatus] = useState('')
   const [offline, setOffline] = useState(!navigator.onLine)
+  const [connection, setConnection] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const { bid } = props.business
-  const query = useQuery({ queryKey: ['today', bid, props.csrf], queryFn: () => load(bid),
-    retry: false, gcTime: 0, networkMode: 'always', refetchOnWindowFocus: true, refetchInterval: 60000 })
+  const query = useQuery({ queryKey: ['today', bid, props.csrf, props.business.role, connection], queryFn: () => load(bid),
+    enabled: !offline, retry: false, gcTime: 0, networkMode: 'always', refetchOnReconnect: false,
+    refetchOnWindowFocus: true, refetchInterval: 60000 })
   useEffect(() => {
-    function update() { setOffline(!navigator.onLine) }
+    function update() {
+      setOffline(!navigator.onLine)
+      // Discard the previous connection's queue before showing actions again.
+      if (!navigator.onLine) setConnection(n => n + 1)
+    }
     window.addEventListener('offline', update)
     window.addEventListener('online', update)
     return () => { window.removeEventListener('offline', update); window.removeEventListener('online', update) }
   }, [])
-  useEffect(() => { heading.current?.focus() }, [buyer])
-  const data = query.data
+  const data = query.isError || offline ? undefined : query.data
   const hindi = language ?? /^(hi$|hi-|hindi|हिन्दी|हिंदी)/i.test(data?.language ?? '')
+  const tr = (en: string, hi: string) => hindi ? hi : en
   const all = data?.buyers ?? []
   const active = all.filter(b => b.task.priority < 8)
-  const rows = buyer ? all.filter(b => b.id === buyer) : show ? all : active.slice(0, 3)
+  const queryText = buyer ? '' : lookup.trim().toLocaleLowerCase()
+  const matches = (value: string) => value.toLocaleLowerCase().includes(queryText)
+  const rows = buyer ? all.filter(b => b.id === buyer)
+    : queryText ? all.filter(b => matches(b.name) || b.bills.some(bill => matches(bill.bill)))
+    : show ? all : active.slice(0, 3)
   function reload() {
     setStatus('Saved. Updating Today…')
     heading.current?.focus()
     void query.refetch().then(result => setStatus(result.isSuccess ? 'Saved.' : 'Saved. Refresh to see changes.'))
   }
+  if (page === 'buyers' || page === 'invoices') {
+    return <main className="access today directory">
+      <Directory page={page} data={data} directories={props.directories} onFilter={props.onFilter}
+        viewer={props.business.role === 'viewer'} />
+      {offline ? <p role="alert">Offline. Reconnect to check your books.</p>
+        : query.isError ? <p role="alert">{query.error.message} <button onClick={() => void query.refetch()}>Retry</button></p>
+        : !data && <LoadingState>Loading {page}…</LoadingState>}
+    </main>
+  }
   return <main className="access today">
-    <header><span>VasooliGuard</span><nav><Link to="/imports">Imports</Link><a href="/">Account</a></nav></header>
-    <div className="line">
-      <h1 tabIndex={-1} ref={heading}>{buyer ? 'Buyer history' : hindi ? 'आज' : 'Today'}</h1>
-      <button className="language" onClick={() => setLanguage(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>
+    <div className="line day-title">
+      <h1 lang={hindi && !buyer ? 'hi' : 'en'} tabIndex={-1} ref={heading}>{buyer ? 'Buyer history' : hindi ? 'आज' : 'Today'}</h1>
+      <div className="page-actions">{data && <span className="day-date"><CalendarDays size={16} /><Day value={data.day} /></span>}<button className="language" lang={hindi ? 'en' : 'hi'} onClick={() => setLanguage(!hindi)}><Languages size={16} />{hindi ? 'English' : 'हिंदी'}</button>
+        {!buyer && all.length > 0 && props.business.role !== 'viewer' && <Link className="import-link" to="/imports">{tr('+ Import', '+ आयात करें')}</Link>}</div>
     </div>
-    <p className="context">{props.business.name} {data && ' · ' + date(data.day)}</p>
-    {!buyer && props.business.results_enabled && props.business.role === 'owner' && <><Link to="/results">Results</Link> · </>}
-    {!buyer && props.business.role !== 'viewer' && <Link to="/bank">Reconcile bank file</Link>}
-    {buyer && <Link to="/today">← Today</Link>}
+    {buyer && (state?.fromToday ? <button className="secondary" onClick={() => void navigate(-1)}>← Back</button>
+      : <Link to="/buyers">← Buyers</Link>)}
     <div role="status">{status}</div>
     {offline ? <p role="alert">Offline. Reconnect to review your books. No changes queued.</p>
       : query.isError ? <p role="alert">{query.error.message} <button onClick={() => void query.refetch()}>Retry</button></p>
-      : !data ? <p role="status">Loading Today…</p>
+      : !data ? <LoadingState>Loading Today…</LoadingState>
       : <>
-        {!rows.length && <p>{buyer ? 'Buyer unavailable.' : all.length ? 'No reviews due today.' : <>No invoices yet. <Link to="/imports">Open imports</Link></>}</p>}
-        {rows.map(item => <Row key={item.id + item.version + buyer} {...props} data={data}
-          item={item} detail={!!buyer} reload={reload} hindi={hindi} />)}
-        {!buyer && all.length > Math.min(3, active.length) && <button onClick={() => setShow(!show)}>
-          {show ? 'Show priority only' : 'Show all buyers (' + all.length + ')'}</button>}
-        {!buyer && <UnmatchedCredits key={bid} credits={data.unmatched ?? []} version={data.revision}
-          csrf={props.csrf} canEdit={props.business.role !== 'viewer'} reload={reload} />}
-        {!buyer && props.business.role === 'owner' && <Worker key={props.csrf + bid} bid={bid} csrf={props.csrf} />}
+        {!buyer && !all.length && <FirstVisit viewer={props.business.role === 'viewer'} hindi={hindi} />}
+        {buyer && !rows.length && <p>Buyer unavailable.</p>}
+        {(!!rows.length || (!buyer && !!all.length)) && <div className="queue">
+          {!buyer && <div className="queue-heading" lang={hindi ? 'hi' : 'en'}>
+            {queryText ? <h2 aria-live="polite">{tr('Search results', 'खोज परिणाम')} <span>{rows.length}</span></h2>
+              : <div className="queue-views" role="group" aria-label={tr('Buyer list', 'खरीदारों की सूची')}>
+                <button aria-pressed={!show} onClick={() => setShow(false)}>{tr('Priorities', 'प्राथमिकताएँ')} <span>{Math.min(3, active.length)}</span></button>
+                <button aria-pressed={show} onClick={() => setShow(true)}>{tr('All buyers', 'सभी खरीदार')} <span>{all.length}</span></button>
+              </div>}
+            <div className="lookup">
+              <Search size={16} />
+              <input type="search" aria-label={tr('Find a buyer or invoice', 'खरीदार या बिल खोजें')} value={lookup}
+                placeholder={hindi ? 'खरीदार या बिल खोजें' : 'Find buyer or invoice'} onChange={event => setLookup(event.target.value)} />
+              {lookup && <button aria-label="Clear search" onClick={() => setLookup('')}><X size={16} /></button>}
+            </div>
+          </div>}
+          {!rows.length && <p className="empty-queue">{queryText ? 'No matching buyers or invoices.' : tr('No reviews due today.', 'आज कोई समीक्षा बाकी नहीं है।')}</p>}
+          {rows.map(item => <Row key={[item.id, item.version, buyer, props.business.role].join(':')} {...props} data={data}
+            item={item} detail={!!buyer} reload={reload} hindi={hindi} />)}
+          {!buyer && !queryText && !show && active.length > 3 &&
+            <button className="all-buyers" onClick={() => setShow(true)}>{tr('View all buyers · Reviews due', 'सभी खरीदार · समीक्षा बाकी')} ({active.length})</button>}
+        </div>}
+        {!buyer && props.business.role !== 'viewer' && <Link to="/bank" state={{ manual: true }}>
+          {tr('Manual bank entries', 'मैन्युअल बैंक एंट्री')}
+        </Link>}
+        {!buyer && props.business.role === 'owner' && <Worker key={props.csrf + bid} bid={bid} csrf={props.csrf} day={data.day} />}
       </>}
   </main>
 }

@@ -36,6 +36,19 @@ function select() {
 }
 const columns = { fields: ['buyer_ref', 'invoice_ref'], headers: ['Bill', 'Buyer'], mapping: [1, 0], saved: true }
 
+it('rejects multiple dropped files and accepts one CSV through the same mapping flow', async () => {
+  const fetch = vi.fn(async (url: string) => Response.json(url.endsWith('/columns') ? columns : []))
+  vi.stubGlobal('fetch', fetch)
+  show()
+  const zone = screen.getByText('Drop your CSV here')
+  const file = new File(['Bill,Buyer'], 'test.csv', { type: 'text/csv' })
+  fireEvent.drop(zone, { dataTransfer: { files: [file, file] } })
+  screen.getByText('Choose one CSV file at a time.')
+  fireEvent.drop(zone, { dataTransfer: { files: [file] } })
+  await screen.findByText('Preview invoices')
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith('/columns'))).toHaveLength(1)
+})
+
 it('shows a saved mapping and keeps the confirmation key after a lost response', async () => {
   const confirmations: string[] = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -59,6 +72,8 @@ it('shows a saved mapping and keeps the confirmation key after a lost response',
   expect(screen.getAllByText('₹70,000')).toHaveLength(2)
   fireEvent.click(screen.getByText('Confirm import'))
   await screen.findByRole('alert')
+  expect(screen.getByText(/Confirmation uncertain/)).toBeTruthy()
+  expect((screen.getByText('Back to mapping') as HTMLButtonElement).disabled).toBe(true)
   fireEvent.click(screen.getByText('Confirm import'))
   await screen.findByText('Confirmed import')
   expect(confirmations).toHaveLength(2)
@@ -94,6 +109,7 @@ it('requires a fresh preview after a stale response and never queues offline wri
   fireEvent.click(await screen.findByText('Preview invoices'))
   fireEvent.click(await screen.findByText('Confirm import'))
   await screen.findByText(/Books changed/)
+  expect((screen.getByText('Confirm import') as HTMLButtonElement).disabled).toBe(true)
   fireEvent.click(screen.getByText('Back to mapping'))
   vi.stubGlobal('navigator', { onLine: false })
   fireEvent.click(screen.getByText('Preview invoices'))
@@ -106,4 +122,43 @@ it('allows history for viewers without exposing an upload', async () => {
   show('viewer')
   await waitFor(() => expect(screen.getByText(/Confirmed imports will/)).toBeTruthy())
   expect(screen.queryByLabelText(/Outstanding invoices/)).toBeNull()
+})
+
+it('checks a lost confirmation without submitting again', async () => {
+  let commits = 0
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/columns')) return Response.json(columns)
+    if (url.endsWith('/commit')) { commits++; throw new Error('network') }
+    return Response.json(url.endsWith('/imports') && !init.method ? [] : report)
+  })
+  show()
+  select()
+  fireEvent.click(await screen.findByText('Preview invoices'))
+  fireEvent.click(await screen.findByText('Confirm import'))
+  fireEvent.click(await screen.findByText('Check batch'))
+  await screen.findByText('Confirmed import')
+  expect(commits).toBe(1)
+})
+
+it('keeps the opening total visible when filtering repeated and missing rows', async () => {
+  const item = { ...report.rows[0], facts: { ...facts, principal: '8000000' } }
+  const preview = { ...report, file_total: '32000000', tracked_total: '35000000', rows: [
+    { ...item, status: 'unchanged' },
+    { ...item, line: 3, status: 'duplicate' },
+    { ...item, line: 4, status: 'new', invoice: 'large', facts: { ...facts, bill: 'DEMO-240', principal: '24000000' }, current: null },
+    { ...item, line: 0, status: 'missing', invoice: 'absent', facts: { ...facts, bill: 'DEMO-030', principal: '3000000' }, current: null },
+  ] }
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+    Response.json(url.endsWith('/columns') ? columns : init.method ? preview : []))
+  show('owner')
+  expect(screen.getByText('Download header ↓').getAttribute('href')).toContain('source_company%2Cbuyer_ref%2Cinvoice_ref')
+  select()
+  fireEvent.click(await screen.findByText('Preview invoices'))
+  fireEvent.click(await screen.findByText('Show only flags and duplicates'))
+  expect(screen.queryByText('New')).toBeNull()
+  expect(screen.getByText('Duplicate')).toBeTruthy()
+  expect(screen.getByText(/Absent from file/)).toBeTruthy()
+  expect(screen.getByText(/No payment is recorded/)).toBeTruthy()
+  expect(screen.getByText('₹3,50,000')).toBeTruthy()
+  expect(screen.getByText('₹3,20,000')).toBeTruthy()
 })

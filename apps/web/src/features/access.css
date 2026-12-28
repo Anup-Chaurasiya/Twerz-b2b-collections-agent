@@ -19,3 +19,76 @@
 .access strong { display: block; margin-top: .5rem; font-family: monospace; user-select: all; }
 .access [role=alert] { color: #952d1e; }
 .access footer { margin-top: 3rem; }
+
+.entry {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 32px;
+}
+.entry-bar, .account-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.entry-bar { width: 100%; padding: 16px var(--gutter); background: var(--rail); color: white; min-height: 76px; }
+.entry-bar .brand { padding: 0; }
+.entry-bar :focus-visible { outline-color: #92e6c0; }
+.entry .gate {
+  width: calc(100% - 32px);
+  align-self: center;
+  margin: 0;
+  padding: clamp(24px, 4vw, 40px);
+  background: white;
+  border-radius: var(--curve);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 32px #102f2d08;
+  animation: enter .18s ease-out;
+}
+.entry .gate h1 { font-size: clamp(26px, 4vw, 32px); line-height: 1.2; }
+.gate p { margin: 12px 0 24px; color: var(--muted); }
+.gate p:last-child { margin-bottom: 0; }
+.gate .action { text-decoration: none; transition: background .15s; }
+.gate .action span { margin-left: 6px; }
+.gate .action:hover { background: #005341; }
+.gate form { margin: 20px 0 0; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.gate details { display: block; margin: 24px 0 0; border-top: 1px solid var(--line); }
+.gate summary { color: var(--green); padding: 16px 0 4px; min-height: 44px; }
+.gate .setup { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.gate input[type=checkbox] { margin: 0; width: 18px; height: 18px; accent-color: var(--green); flex: none; }
+.gate .choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  padding: 14px 16px;
+  background: white;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.gate .choice:hover { background: var(--wash); border-color: #79918a; }
+.choice small { display: block; margin: 3px 0 0; text-transform: capitalize; }
+.choice > span:last-child { font-size: 20px; color: var(--green); }
+.sign-out { background: transparent; color: inherit; min-width: 0; padding: 8px; }
+.entry-bar .sign-out:hover { background: #214a44; }
+.account-title { margin-bottom: 24px; }
+.account-title .sign-out { color: var(--green); }
+.account-title .sign-out:hover { background: var(--wash); }
+.gate .choice + form { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); }
+.gate output { background: var(--wash); padding: 16px; border-radius: 8px; }
+.service-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--muted);
+  text-decoration: none;
+  margin-bottom: 16px;
+  font-weight: 550;
+  font-size: 14px;
+}
+.service-link:hover { text-decoration: underline; }
+@container (max-width: 480px) {
+  .entry-bar { padding-block: 10px; min-height: 64px; }
+  .entry-bar .brand { font-size: 18px; gap: 8px; }
+  .entry { gap: 20px; }
+}

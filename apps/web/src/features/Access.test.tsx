@@ -3,10 +3,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query'
 import { Access } from './Access'
+import { MemoryRouter } from 'react-router'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); focusManager.setFocused(undefined) })
 
 function setup(lose = false) {
+  vi.stubGlobal('scrollTo', vi.fn())
   let selected = 'a'
   const requests: Record<string, string>[] = []
   vi.stubGlobal('fetch', async (url: string, options?: RequestInit) => {
@@ -18,12 +20,14 @@ function setup(lose = false) {
     return Response.json({ code: 'synthetic-code' })
   })
   const query = new QueryClient()
-  render(<QueryClientProvider client={query}><Access /></QueryClientProvider>)
+  render(<QueryClientProvider client={query}><MemoryRouter initialEntries={['/account']}>
+    <Access account />
+  </MemoryRouter></QueryClientProvider>)
   return { requests, changeBusiness: () => { selected = 'b' }, switchTab: async () => {
     focusManager.setFocused(false)
     selected = 'b'
     focusManager.setFocused(true)
-    await screen.findByText('Company b')
+    await screen.findAllByText('Company b')
   } }
 }
 
@@ -49,8 +53,19 @@ it('refreshes a background tab on a session signal without trusting message data
   const { changeBusiness } = setup()
   await draft()
   changeBusiness()
+  const request = globalThis.fetch
+  let resume!: () => void
+  const gate = new Promise<void>(resolve => { resume = resolve })
+  vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+    await gate
+    return request(...args)
+  })
   notify()
-  await screen.findByText('Company b')
+  await screen.findByText('Checking access…')
+  expect(screen.queryByText('Company a')).toBeNull()
+  expect(screen.queryByLabelText('Email address')).toBeNull()
+  resume()
+  await screen.findAllByText('Company b')
   expect((screen.getByLabelText('Email address') as HTMLInputElement).value).toBe('')
 })
 
@@ -73,4 +88,19 @@ it('reuses the same request after losing the response', async () => {
   expect(requests[0]).toEqual(requests[1])
   expect(requests[0].business).toBe('a')
   await screen.findByText('synthetic-code')
+})
+
+it.each(['operator', 'viewer'])('keeps owner actions off the direct account route for %s', async role => {
+  const fetch = vi.fn(async () => Response.json({
+    selected: 'a', csrf: 'local', choices: [{ bid: 'a', role, name: 'Example' }],
+  }))
+  vi.stubGlobal('fetch', fetch)
+  vi.stubGlobal('scrollTo', vi.fn())
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={['/account']}>
+    <Access account />
+  </MemoryRouter></QueryClientProvider>)
+  await screen.findByText('Business access')
+  expect(screen.queryByText('Background tasks')).toBeNull()
+  expect(screen.queryByText('Create invitation')).toBeNull()
+  expect(fetch).toHaveBeenCalledTimes(1)
 })
