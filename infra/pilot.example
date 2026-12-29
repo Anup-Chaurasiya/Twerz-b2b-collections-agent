@@ -1,9 +1,9 @@
 PROFILE=pilot
 ENVIRONMENT=production
 ORIGIN=https://pilot.example.invalid
-ISSUER=https://identity.example.invalid/pilot
+ISSUER=https://accounts.google.com
 CLIENT_ID=fixture-pilot
-CALLBACK=https://pilot.example.invalid/api/v1/callback
+CALLBACK=https://pilot.example.invalid/api/v1/auth/google/callback
 BIND_IP=127.0.0.1
 PRIVATE_DB_IP=10.50.2.10
 BUCKET=evidence-production
@@ -26,3 +26,4 @@ API_KEY=synthetic-pilot-API_KEY
 API_SECRET=synthetic-pilot-API_SECRET
 WORKER_KEY=synthetic-pilot-WORKER_KEY
 WORKER_SECRET=synthetic-pilot-WORKER_SECRET
+FACTOR_KEY=synthetic-pilot-FACTOR_KEY

@@ -10,12 +10,15 @@ from pathlib import Path
 from uuid import UUID
 
 ROOT = Path(__file__).resolve().parent
+SMTP = {"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_SENDER"}
+OPTIONAL = SMTP | {"PUBLIC_SIGNUP", "EMAIL_ENABLED", "SUPPORT_EMAIL"}
 SECRET = [
     "MIGRATION_PASSWORD",
     "RUNTIME_PASSWORD",
     "IDENTITY_PASSWORD",
     "WORKER_PASSWORD",
     "CLIENT_SECRET",
+    "FACTOR_KEY",
     "API_KEY",
     "API_SECRET",
     "WORKER_KEY",
@@ -82,17 +85,40 @@ def check(path: Path, profile: str, live: bool) -> dict[str, str]:
     c = config
     env = "production" if profile == "pilot" else "staging"
     require(
-        set(c) == FIELDS and c["PROFILE"] == profile and c["ENVIRONMENT"] == env,
+        set(c) - OPTIONAL == FIELDS
+        and c["PROFILE"] == profile
+        and c["ENVIRONMENT"] == env,
         "Wrong profile or fields",
     )
+    for flag in ("EMAIL_ENABLED", "PUBLIC_SIGNUP"):
+        require(c.get(flag, "false") in ("true", "false"), "Invalid signup flag")
+    email = c.get("EMAIL_ENABLED") == "true"
+    require(set(c) & SMTP == (SMTP if email else set()), "Check SMTP configuration")
+    if email:
+        require(
+            c["SMTP_PORT"].isdigit()
+            and 0 < int(c["SMTP_PORT"]) <= 65535
+            and "@" in c["SMTP_SENDER"]
+            and c["SMTP_PASSWORD"] not in {c[k] for k in SECRET},
+            "Check SMTP settings and separate credentials",
+        )
+    if live:
+        require(
+            bool(
+                re.fullmatch(
+                    r"[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com", c["CLIENT_ID"]
+                )
+            ),
+            "Google web client ID required",
+        )
     for k in ["ORIGIN", "OBJECT_ENDPOINT"]:
         require(
             bool(re.fullmatch(r"https://[a-z0-9][a-z0-9.-]+", c[k])),
             "HTTPS hostname required",
         )
     require(
-        c["ISSUER"].startswith("https://")
-        and c["CALLBACK"] == c["ORIGIN"] + "/api/v1/callback",
+        c["ISSUER"] == "https://accounts.google.com"
+        and c["CALLBACK"] == c["ORIGIN"] + "/api/v1/auth/google/callback",
         "Check managed identity",
     )
     require(
@@ -145,7 +171,10 @@ def check(path: Path, profile: str, live: bool) -> dict[str, str]:
                 <= {"s3:GetObject", "s3:PutObject", "s3:DeleteObject"},
                 "Unsafe object grant",
             )
-    require(not FIELDS.intersection(os.environ), "Unset conflicting shell overrides")
+    require(
+        not (FIELDS | OPTIONAL).intersection(os.environ),
+        "Unset conflicting shell overrides",
+    )
     subprocess.run(
         [
             "docker",
@@ -177,7 +206,9 @@ def main() -> None:
     for k in ("ORIGIN", "CLIENT_ID", "CALLBACK", "BUCKET", "PRIVATE_DB_IP", "TLS_DIR"):
         require(a[k] != b[k], "Shared " + k)
     require(
-        not {a[k] for k in SECRET}.intersection(b[k] for k in SECRET),
+        not {a[k] for k in [*SECRET, "SMTP_PASSWORD"] if k in a}.intersection(
+            b[k] for k in [*SECRET, "SMTP_PASSWORD"] if k in b
+        ),
         "Credentials shared across environments",
     )
     print("Both profiles valid")

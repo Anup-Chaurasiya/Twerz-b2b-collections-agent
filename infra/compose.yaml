@@ -7,7 +7,7 @@ services:
       POSTGRES_DB: twerz_local
       POSTGRES_PASSWORD: ${TWERZ_DB_PASSWORD:?Missing local password}
     ports:
-      - "127.0.0.1:55432:5432"
+      - "127.0.0.1:${TWERZ_DB_PORT:-55432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
