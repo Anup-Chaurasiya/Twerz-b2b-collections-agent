@@ -39,6 +39,8 @@ button:hover,.access .action:hover,.today .primary:hover,.imports .pick-file:hov
 .frame { grid-template-columns: 232px minmax(0,1fr); }
 .rail { background: white; color: var(--ink); border-right: 1px solid var(--line); padding: 0 14px; }
 .brand { height: 72px; padding-left: 9px; gap: 8px; font-size: 20px; letter-spacing: -.9px; font-weight: 730; }
+.brand img { display: block; object-fit: contain; }
+.rail .brand img { background: white; border-radius: 10px; }
 .rail a { color: var(--muted); font-weight: 510; min-height: 44px; padding-inline: 14px; margin-bottom: 3px; }
 .rail a:hover,.frame dialog a:hover,.business button:hover { background: var(--paper); color: var(--green-dark); }
 .rail a[aria-current],.rail .more[aria-current],.frame dialog [aria-current] { background: var(--wash); color: var(--green); font-weight: 620; }
@@ -47,6 +49,7 @@ button:hover,.access .action:hover,.today .primary:hover,.imports .pick-file:hov
 .company { order: -1; display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 600; font-size: 14px; text-decoration: none; min-height: 44px; min-width: 0; }
 .company:hover { color: var(--green); }
 .company svg { flex-shrink: 0; }
+.company img { display: none; }
 .company span { flex: 1; overflow-wrap: anywhere; }
 .business { min-height: 66px; padding-block: 8px; }
 .business button { border-radius: 8px; color: var(--muted); background: none; font-size: 13px; font-weight: 480; min-height: 40px; }
@@ -113,6 +116,8 @@ button:hover,.access .action:hover,.today .primary:hover,.imports .pick-file:hov
   .rail a { padding-inline: 0; margin: 0; }
   .business { min-height: 58px; }
   .company { font-size: 13px; }
+  .company img { display: block; flex: none; }
+  .company img + svg { display: none; }
   .business .profile { margin: 0; }
   .surface { padding-top: 14px; }
   .day-title { margin-bottom: 12px; }

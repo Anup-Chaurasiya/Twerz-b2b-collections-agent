@@ -15,7 +15,7 @@ const buyer = { id: 'b', name: 'B', company: 'Demo', amount: '8000000', bills: [
 function show(data: object, role = 'owner') {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => data }))
   render(<QueryClientProvider client={new QueryClient()}>
-    <MemoryRouter><Today business={{ review_enabled: true, results_enabled: true, simulated_mail: true, bid: 'one', role, name: 'Synthetic' }} csrf="test" /></MemoryRouter>
+    <MemoryRouter><Today business={{ review_enabled: true, results_enabled: true, access_status: 'existing', simulated_mail: true, bid: 'one', role, name: 'Synthetic' }} csrf="test" /></MemoryRouter>
   </QueryClientProvider>)
 }
 
@@ -30,21 +30,11 @@ it('announces loading and empty books without sample buyers', async () => {
   expect(screen.getAllByRole('listitem')).toHaveLength(8)
 })
 
-it('lets an operator check the fictional opening total without sending any data', async () => {
+it('directs an operator to import without fictional balances', async () => {
   show(empty, 'operator')
-  const button = await screen.findByText('View sample')
-  expect(screen.getByText('Import invoices').getAttribute('href')).toBe('/imports')
-  const dialogs = HTMLDialogElement.prototype
-  const original = dialogs.showModal
-  dialogs.showModal = function () { this.open = true }
-  fireEvent.click(button)
-  dialogs.showModal = original
-  screen.getByRole('dialog', { name: 'Preview three invoices' })
-  fireEvent.click(screen.getByText('Check total'))
-  screen.getByText('₹3,50,000')
-  fireEvent.click(screen.getByText('See a follow-up'))
-  screen.getByText('₹50,000')
-  screen.getByText(/₹20,000 of the promise/)
+  expect((await screen.findByText('Import invoices')).getAttribute('href')).toBe('/imports')
+  expect(screen.queryByText('View sample')).toBeNull()
+  screen.getByText('Required columns')
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
@@ -130,7 +120,7 @@ it('removes edit controls and the internal draft after a role downgrade', async 
   const client = new QueryClient()
   vi.stubGlobal('fetch', async () => Response.json({ ...empty, buyers: [buyer] }))
   const view = (role: string) => <QueryClientProvider client={client}><MemoryRouter>
-    <Today business={{ bid: 'one', role, name: 'Synthetic', review_enabled: false, results_enabled: false, simulated_mail: false }} csrf="test" />
+    <Today business={{ bid: 'one', role, name: 'Synthetic', review_enabled: false, results_enabled: false, access_status: 'existing', simulated_mail: false }} csrf="test" />
   </MemoryRouter></QueryClientProvider>
   const app = render(view('operator'))
   fireEvent.click(await screen.findByText('Manage task'))

@@ -67,11 +67,15 @@ def main() -> None:
             TLS_DIR=path.as_posix(),
             SCAN_DIR=(path / "definitions").as_posix(),
             ORIGIN="https://web",
-            CALLBACK="https://web/api/v1/callback",
+            CALLBACK="https://web/api/v1/auth/google/callback",
         )
         (path / "definitions").mkdir()
         for k, v in config.items():
             config[k] = v.replace("synthetic-", "drill-")
+        import base64
+        import secrets
+
+        config["FACTOR_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
         sql = "create role twerz_schema nologin noinherit; revoke create on schema public from public;"
         for role in ("runtime", "worker", "identity"):
             password = config[role.upper() + "_PASSWORD"]

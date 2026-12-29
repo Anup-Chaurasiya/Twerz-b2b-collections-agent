@@ -402,7 +402,7 @@ export function Books(props: Access) {
     {invoice && (location.state?.fromToday
       ? <button className="secondary" onClick={() => void navigate(-1)}>← Back</button>
       : <Link to="/invoices">← Invoices</Link>)}
-    {results ? <Results key={props.business.bid + props.csrf} bid={props.business.bid} csrf={props.csrf} />
+    {results ? <Results locked={['pending','expired'].includes(props.business.access_status)} key={props.business.bid + props.csrf} bid={props.business.bid} csrf={props.csrf} />
       : bank ? <Bank key={props.business.bid + props.csrf + props.business.role} {...props} />
       : invoice ? <Invoice key={invoice} {...props} id={invoice} />
       : batch ? <Batch bid={props.business.bid} id={batch} />

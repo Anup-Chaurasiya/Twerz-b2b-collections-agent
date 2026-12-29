@@ -10,7 +10,7 @@ const key = 'vg-login-route'
 const resource = /^\/(buyers|invoices|bank|imports)\/[a-zA-Z0-9_-]{1,64}$/
 
 function destination(path: string) {
-  return ['/account', '/today', '/bank', '/results', '/imports'].includes(path) || resource.test(path)
+  return ['/admin', '/signup', '/join', '/account', '/today', '/bank', '/results', '/imports'].includes(path) || resource.test(path)
 }
 
 export function rememberLogin(path: string, search: string) {

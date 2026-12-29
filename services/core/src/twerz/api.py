@@ -6,7 +6,19 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from twerz import bank, issues, mail, objects, operations, pilot, proof, results, review
+from twerz import (
+    bank,
+    issues,
+    mail,
+    objects,
+    operations,
+    pilot,
+    platform_access,
+    proof,
+    results,
+    review,
+    workspace_requests,
+)
 from twerz.access import routes
 from twerz.adapters.database import database
 from twerz.collections import routes as collection_routes
@@ -29,7 +41,7 @@ def create_app(
     settings = Settings()
     engine = database(settings)
 
-    app = FastAPI(title="VasooliGuard")
+    app = FastAPI(title="Twerz")
     objects.validate(settings.env)
     objects.configure_flags(settings.env)
     app.state.deployed = settings.env in ("staging", "production")
@@ -51,7 +63,7 @@ def create_app(
                 if settings.env in ("production", "staging"):
                     if connection.scalars(
                         text("select version_num from alembic_version")
-                    ).all() == ["0016"]:
+                    ).all() == ["0023"]:
                         return Health(status="ready")
                 elif connection.scalar(text("SELECT 1")) == 1:
                     return Health(status="ready")
@@ -61,6 +73,8 @@ def create_app(
         return Health(status="unavailable")
 
     routes(app, engine, settings)
+    platform_access.routes(app, engine)
+    workspace_requests.routes(app, engine)
     import_routes(app, engine, clock)
     review.routes(app, engine, clock)
     if settings.env in ("local", "test"):

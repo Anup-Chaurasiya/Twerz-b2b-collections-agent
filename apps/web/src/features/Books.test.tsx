@@ -18,7 +18,7 @@ function show(role = 'operator', path = '/imports', enabled = true) {
   render(<QueryClientProvider client={new QueryClient()}>
     <MemoryRouter initialEntries={[path]}>
       <Routes><Route path="/imports/:batch?" element={
-        <Books business={{ review_enabled: true, results_enabled: enabled, simulated_mail: true, bid: 'test', role, name: 'Test books' }} csrf="test" />
+        <Books business={{ review_enabled: true, results_enabled: enabled, access_status: 'existing', simulated_mail: true, bid: 'test', role, name: 'Test books' }} csrf="test" />
       } /></Routes>
     </MemoryRouter>
   </QueryClientProvider>)

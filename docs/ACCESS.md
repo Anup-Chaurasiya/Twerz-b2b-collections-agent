@@ -1,5 +1,11 @@
 # Phase 04 access guide
 
+For Phase 4 use the [private admin panel, staff commands and rollback guide](redesign/signup/ADMIN.md). The current schema head is **0023**.
+
+For Phase 3 business setup, trials, support and renewal see [Onboarding and rollback for revision 0019](redesign/signup/ONBOARDING.md).
+
+For direct Google, email codes, transfers and app-managed security use the [current setup guide](redesign/signup/AUTH-SETUP.md). The local fixture instructions below use a separate database.
+
 Use a local synthetic database only. Follow [the root setup](../README.md) first. Stop the old API before upgrading. The Compose migration job runs privileged role setup before Alembic, including on existing volumes. Revision `0004` removes the previous direct identity grants. Restart the updated API after migration. The equivalent host commands from the application root are
 
 ```powershell
@@ -19,15 +25,19 @@ uv run --directory services/core --locked uvicorn twerz.api:create_app --factory
 
 At the hidden email prompt enter `owner@example.test`. Only the three fixture addresses are accepted with local identity enabled. The privileged command requires a private interactive terminal and displays a single code. It never sends email. In managed mode the administrator can specify a different authorised address. The OIDC account must have a matching verified email and MFA. No business exists until acceptance.
 
-Open [VasooliGuard](http://localhost:5173/) using localhost for the configured origin and secure cookies. Choose owner@example.test. Enter the one-time code, check the new business box, and confirm a synthetic name and language. Expiry is 24 hours. An unused invitation creates no business. Never paste codes in logs or chat.
+Open [Twerz](http://localhost:5173/login?local=1) using localhost for the configured origin and secure cookies. Choose owner@example.test. Enter the one-time code, check the new business box, and confirm a synthetic name and language. Expiry is 24 hours. An unused invitation creates no business. Never paste codes in logs or chat.
 
-Create a viewer invitation for viewer@example.test. Copy the code privately, sign out, choose the viewer account and accept without checking the new business box. Confirm the viewer has no invitation control. Invitations do not send email. To test switching, repeat the first-owner command and accept a second code with a different synthetic name under the same owner.
+Create a viewer invitation for viewer@example.test. Copy the code privately, sign out, reopen the local login link, choose the viewer account and accept without checking the new business box. Confirm the viewer has no invitation control. Invitations do not send email. To test switching, repeat the first-owner command and accept a second code with a different synthetic name under the same owner.
 
 Stop the temporary API with Ctrl+C, run `Remove-Item Env:TWERZ_LOCAL_IDENTITY` in that terminal and restart with the normal README command. The flag defaults to false. Reusing a local session against another issuer fails. Development accounts share fixed synthetic identities across runs and must never share a database with real users.
 
+## Public owner registration and access terms
+
+See the [0017 setup, managed identity contract, admin grants and rollback](redesign/signup/README.md). The invitation examples above remain available. Self-service businesses start with the trial eligibility check. Team invitations still require the matching verified email and single-use code.
+
 ## Identity configuration
 
-The local origin defaults to `http://localhost:5173`. With local identity off and no issuer configured, sign-in stays disabled. Managed mode requires `TWERZ_ISSUER` (HTTPS), `TWERZ_CLIENT_ID`, `TWERZ_CLIENT_SECRET` and `TWERZ_ORIGIN` (exact origin, no trailing slash). Register that origin plus `/api/v1/callback`. Require authorization code with S256 PKCE, client secret basic authentication, discovery, RS256, a single audience, verified email and an `amr` array containing `mfa` for owners. Configure the provider to enforce MFA. No live provider was configured. Keep callback query strings out of access logs and proxies.
+The development launcher uses http://localhost:5174 and Google returns to /api/v1/auth/google/callback. Use the [direct Google configuration](redesign/signup/AUTH-SETUP.md) for exact settings. The backend requires its own passkey or authenticator challenge for all managed users.
 
 The API stores five-minute login challenges, consumes state once with a browser binding, and exchanges codes outside transactions. It verifies signed claims before linking by issuer and subject. Cookies are host-only, Secure, HttpOnly and SameSite=Lax. The eight-hour session rotates on acceptance and selection. Mutations require the exact origin and a session-bound CSRF header. Local login has no existing session and requires the origin. Logout revokes the application session. Provider-wide sign-out is separate.
 

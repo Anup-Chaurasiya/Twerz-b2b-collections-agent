@@ -23,7 +23,7 @@ def pg(s: Admin, tool: str, name: str, *flags: str, data: bytes | None = None) -
             "-h",
             "127.0.0.1",
             "-p",
-            "55432",
+            str(s.db_port),
             "-U",
             "twerz",
             "-d",

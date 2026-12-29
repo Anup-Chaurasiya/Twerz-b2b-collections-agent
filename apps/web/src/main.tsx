@@ -30,7 +30,7 @@ function Status() {
         {query.isFetching ? 'Checking…' : healthy ? 'Refresh' : 'Retry'}
       </button>
     </div>
-    <p role="status">{!query.data ? 'Checking services…' : healthy ? 'All services available' :
+    <p role="status">{!query.data ? 'Checking services…' : healthy ? 'API and database available' :
       query.data.api === 'Live' ? 'Some services are unavailable. Wait for recovery before saving changes.' :
         'Cannot reach the service. Check your connection and retry.'}</p>
     <dl aria-live="polite">
@@ -39,7 +39,7 @@ function Status() {
     </dl>
     <footer>{!!query.dataUpdatedAt && <div>Last checked {checked(new Date(query.dataUpdatedAt).toISOString())}</div>}
       Checks every 15 seconds</footer>
-    <Link to="/">← Back to VasooliGuard</Link>
+    <Link to="/">← Back to Twerz</Link>
   </main>
 }
 
@@ -47,6 +47,10 @@ createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient()}>
     <BrowserRouter>
       <Routes>
+        <Route path="/admin" element={<Access />} />
+        <Route path="/login" element={<Access />} />
+        <Route path="/signup" element={<Access />} />
+        <Route path="/join" element={<Access />} />
         <Route path="/" element={<Access />} />
         <Route path="/account" element={<Access account />} />
         <Route path="/today" element={<Access today />} />

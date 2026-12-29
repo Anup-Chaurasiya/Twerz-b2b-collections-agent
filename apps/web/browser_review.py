@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 from test_access import first
 from test_bank import BANK
 from test_imports import CSV
+
 from twerz.adapters.database import database
 from twerz.api import create_app
 from twerz.config import WorkerSettings
@@ -37,7 +38,7 @@ def test_review(admin, monkeypatch, tmp_path):  # noqa: F811
 
     @api.get("/{route:path}")
     def client(route: str):
-        return FileResponse(dist / (route if route == "twerz.svg" else "index.html"))
+        return FileResponse(dist / "index.html")
 
     server = uvicorn.Server(
         uvicorn.Config(api, host="127.0.0.1", port=18766, access_log=False)
@@ -58,7 +59,7 @@ def test_review(admin, monkeypatch, tmp_path):  # noqa: F811
                     viewport={"width": 360, "height": 800}, reduced_motion="reduce"
                 ).new_page()
                 p.set_default_timeout(4500)
-                p.goto(origin)
+                p.goto(origin + "/?local=1")
                 p.get_by_label("Local test account").select_option(person)
                 p.get_by_text("Continue", exact=True).click()
                 p.get_by_label("Invitation code").fill(code)
@@ -279,7 +280,7 @@ def stress(page, origin):
         ),
     )
     page.goto(origin + "/today")
-    page.get_by_role("heading", name="Sign in").wait_for()
+    page.get_by_role("heading", name="Welcome back").wait_for()
     assert not page.locator("article").count()
 
 

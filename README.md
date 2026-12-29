@@ -1,4 +1,4 @@
-# VasooliGuard local stack
+# Twerz local stack
 
 Use the application root. The earlier `frontend/` and `backend/` starters are independent.
 Install Docker with Compose v2 or newer (Linux containers), uv 0.13.17 and Node 26.13.0 LTS with npm 11.20.0. uv can download Python 3.12.16. The first run needs registry access.

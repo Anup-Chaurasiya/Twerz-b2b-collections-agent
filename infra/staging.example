@@ -1,9 +1,9 @@
 PROFILE=staging
 ENVIRONMENT=staging
 ORIGIN=https://staging.example.invalid
-ISSUER=https://identity.example.invalid/staging
+ISSUER=https://accounts.google.com
 CLIENT_ID=fixture-staging
-CALLBACK=https://staging.example.invalid/api/v1/callback
+CALLBACK=https://staging.example.invalid/api/v1/auth/google/callback
 BIND_IP=127.0.0.1
 PRIVATE_DB_IP=10.50.1.10
 BUCKET=evidence-staging
@@ -26,3 +26,4 @@ API_KEY=synthetic-staging-API_KEY
 API_SECRET=synthetic-staging-API_SECRET
 WORKER_KEY=synthetic-staging-WORKER_KEY
 WORKER_SECRET=synthetic-staging-WORKER_SECRET
+FACTOR_KEY=synthetic-staging-FACTOR_KEY
