@@ -3,6 +3,7 @@ import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { Link, useLocation, useNavigationType } from 'react-router'
 import type { components } from '../schema'
 import { date, rupees } from './amounts'
+import logo from '../twerz.png'
 
 const paths = {
   Today: LayoutDashboard, Buyers: Users, Invoices: Files, Imports: FileUp, Bank: Landmark, Results: ChartNoAxesCombined,
@@ -15,7 +16,7 @@ export function Icon({ name }: { name: keyof typeof paths }) {
 }
 
 export function Brand() {
-  return <div className="brand"><img src="/twerz.svg" width="32" height="32" alt="" />VasooliGuard</div>
+  return <div className="brand"><img src={logo} width="38" height="38" alt="" />Twerz</div>
 }
 
 export function Amount({ value }: { value: string }) {
@@ -142,7 +143,7 @@ export function Frame({ business, children }: { business: Business, children: Re
         <button className="find-page" aria-label="Find a page" onClick={() => finder.current?.showModal()}>
           <Search size={17} /><span>Jump to a page</span><kbd>Ctrl K</kbd>
         </button>
-        <Link to="/account" className="company"><Building2 size={17} /><span>{business.name}</span><ChevronDown size={14} /></Link>
+        <Link to="/account" className="company"><img src={logo} alt="" width="30" height="30" /><Building2 size={17} /><span>{business.name}</span><ChevronDown size={14} /></Link>
         <button className="profile" aria-label="Account menu" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
           <span aria-hidden="true">{business.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('')}</span>
           <em>{business.role}</em><ChevronDown size={15} />

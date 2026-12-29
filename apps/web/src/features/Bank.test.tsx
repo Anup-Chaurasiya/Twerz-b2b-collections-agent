@@ -18,7 +18,7 @@ const preview = {
 function show(role = 'owner', path = '/bank/file?preview=1') {
   render(<QueryClientProvider client={new QueryClient()}>
     <MemoryRouter initialEntries={[path]}>
-      <Routes><Route path="/bank/:source?" element={<Bank business={{ review_enabled: true, results_enabled: true, simulated_mail: true, bid: 'one', role, name: 'Demo' }} csrf="test" />} /></Routes>
+      <Routes><Route path="/bank/:source?" element={<Bank business={{ review_enabled: true, results_enabled: true, access_status: 'existing', simulated_mail: true, bid: 'one', role, name: 'Demo' }} csrf="test" />} /></Routes>
     </MemoryRouter>
   </QueryClientProvider>)
 }

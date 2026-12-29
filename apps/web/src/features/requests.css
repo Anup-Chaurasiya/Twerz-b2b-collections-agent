@@ -1,0 +1,16 @@
+.requests, .requests article, .requests form, .requests fieldset { min-width:0; overflow-wrap:anywhere; }
+.requests { scroll-margin-top:90px; }
+.requests h3 { margin-top:24px; }
+.requests article { padding:16px 0; border-top:1px solid var(--line); }
+.requests article b, .requests small { display:block; margin:6px 0; }
+.requests article p { white-space:pre-wrap; }
+.requests small { font-size:13px; line-height:1.5; }
+.requests fieldset, .vg-admin .requests fieldset { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; border:0; margin:0; padding:0; }
+.requests textarea { width:100%; padding:10px; resize:vertical; font:inherit; border:1px solid var(--line); border-radius:8px; }
+.requests label { display:grid; gap:6px; }
+.requests button { justify-self:start; }
+.vg-admin .requests form { display:block; padding:0; border:0; }
+.vg-admin summary { cursor:pointer; color:var(--green); font-weight:600; padding:12px 0; }
+.setup-list { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin:16px 0; padding:16px 0; border-block:1px solid var(--line); }
+.setup-list ul { width:100%; display:flex; flex-wrap:wrap; gap:12px 24px; padding:0; margin:0; list-style:none; }
+.setup-list button, .setup-list a { color:var(--green); background:none; padding:0; border:0; text-decoration:underline; text-underline-offset:3px; cursor:pointer; font:inherit; }

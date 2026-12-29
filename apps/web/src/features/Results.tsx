@@ -10,7 +10,7 @@ type Report = components['schemas']['Results']
 const endpoint = '/api/v1/results'
 const money = (v: string) => v.startsWith('-') ? '−' + rupees(v.slice(1)) : rupees(v)
 
-export function Results({ bid, csrf }: { bid: string, csrf: string }) {
+export function Results({ bid, csrf, locked }: { bid: string, csrf: string, locked?: boolean }) {
   const [filter, setFilter] = useState('All')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -133,7 +133,7 @@ export function Results({ bid, csrf }: { bid: string, csrf: string }) {
         {x.group === 'Opening overdue' && <p>Opening {money(x.opening)} · Recovered {money(x.recovered)}</p>}
         <p>Buyer’s next step · <Link to={ledger(x.task.invoice)}>{x.task.action} — {x.task.reason}</Link></p>
         <div className="report-line"><Link to={ledger(x.invoice)}>View ledger and proof</Link>
-          <button disabled={busy} onClick={() => submit(data, x.invoice)}>Export case</button></div>
+          <button disabled={busy || locked} onClick={() => submit(data, x.invoice)}>Export case</button></div>
       </details>)}
     </section>}
     {!!data.packages.length && <section aria-label="Private exports">
@@ -145,7 +145,7 @@ export function Results({ bid, csrf }: { bid: string, csrf: string }) {
           {p.state === 'queued' && <small role="status">Preparing ZIP…</small>}
           {p.expires && p.state === 'ready' && <small>Expires {checked(p.expires)}</small>}
           {p.state !== 'ready' && p.state !== 'queued' && <small>Unavailable. Request a new export from the invoice.</small>}</span>
-        {p.state === 'ready' && <button disabled={busy} onClick={() => download(p.id)}>Download ZIP</button>}
+        {p.state === 'ready' && <button disabled={busy || locked} onClick={() => download(p.id)}>Download ZIP</button>}
       </div>)}
     </section>}
     {t && <>
@@ -170,7 +170,7 @@ export function Results({ bid, csrf }: { bid: string, csrf: string }) {
           </Link>)}
           {!data.frozen && <>
             <p>Finish all imports first. Freezing the overdue balance for {date(data.day)} cannot be undone. Later invoices stay separate.</p>
-            <button disabled={busy || t.overdue === '0'} onClick={() => submit(data)}>Confirm opening balances</button>
+            <button disabled={busy || locked || t.overdue === '0'} onClick={() => submit(data)}>Confirm opening balances</button>
           </>}
         </details>
       </section>
@@ -179,12 +179,12 @@ export function Results({ bid, csrf }: { bid: string, csrf: string }) {
           <summary>30-day pilot</summary>
           <p>Only enrol an authorised business. This freezes {money(t.overdue)} overdue on {date(data.day)} separately from Results.</p>
           {enrolled ? <p role="status">Pilot opening saved.</p> :
-            <button disabled={busy || t.overdue === '0'} onClick={() => submit(data, undefined, true)}>Confirm pilot enrolment</button>}
+            <button disabled={busy || locked || t.overdue === '0'} onClick={() => submit(data, undefined, true)}>Confirm pilot enrolment</button>}
         </details>
         <details open={enrolled}>
           <summary>Download pilot report</summary>
           <p>For enrolled businesses only. Refresh books before downloading the pseudonymous founder summary. Historical comparison is unknown in this view.</p>
-          <button className="secondary" disabled={busy} onClick={exportPilot}>Download pilot summary</button>
+          <button className="secondary" disabled={busy || locked} onClick={exportPilot}>Download pilot summary</button>
         </details>
       </section>
     </>}

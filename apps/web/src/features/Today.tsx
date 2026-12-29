@@ -234,7 +234,7 @@ export function Today(props: Props & Partial<DirectoryProps> & { filter?: Filter
       : query.isError ? <p role="alert">{query.error.message} <button onClick={() => void query.refetch()}>Retry</button></p>
       : !data ? <LoadingState>Loading Today…</LoadingState>
       : <>
-        {!buyer && !all.length && <FirstVisit viewer={props.business.role === 'viewer'} hindi={hindi} />}
+        {!buyer && !all.length && <FirstVisit key={props.business.bid} setupId={props.business.role==='owner' && ['trial','active'].includes(props.business.access_status) ? props.business.bid : undefined} viewer={props.business.role === 'viewer'} hindi={hindi} />}
         {buyer && !rows.length && <p>Buyer unavailable.</p>}
         {(!!rows.length || (!buyer && !!all.length)) && <div className="queue">
           {!buyer && <div className="queue-heading" lang={hindi ? 'hi' : 'en'}>

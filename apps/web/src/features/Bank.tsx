@@ -14,6 +14,10 @@ type Report = S['BankReport']
 type Preview = S['BankPreview']
 type Access = { business: S['Business'], csrf: string }
 
+function locked(access: Access) {
+  return ['expired', 'pending'].includes(access.business.access_status)
+}
+
 async function read<T>(path: string, options?: RequestInit): Promise<T> {
   if (!navigator.onLine) throw Error('Offline. Reconnect and retry.')
   const response = await fetch('/api/v1/' + path, options).catch(() => {
@@ -85,7 +89,7 @@ function FileView({ access, preview }: { access: Access, preview: boolean }) {
         <p>{[r.reference, r.buyer_ref, r.invoice_ref, r.narration].filter(Boolean).join(' · ')}</p>
         <p>{r.reasons.join(' · ')}</p></div>
     </details>)}
-    {preview && !blocked && <>
+    {preview && !locked(access) && !blocked && <>
       <p className="notice">{!p.bound && <>This links {p.account} to {p.company} for future imports. </>}
         Importing adds credits for review. Balances change only after owner verification.</p>
       {access.business.role === 'owner' ? <button disabled={busy} onClick={() => void run(async () => {
@@ -198,7 +202,7 @@ function CreditDetail(props: Review) {
   const row = source.data?.account === c.account && source.data.company === c.company &&
     source.data.rows.find(item => item.line === c.line && item.transaction === c.transaction && item.day === c.day && item.amount === c.amount)
   const invoices = new Map(r.invoices.map(i => [i.id, i]))
-  const current = r.as_of === r.today
+  const current = r.as_of === r.today && !locked(access)
   const final = c.state === 'reversed' || c.state === 'approved' || !!c.approved_at
   return <div className="credit-detail">
     <small>{groups.find(([status]) => status === c.state)?.[1]}</small>
@@ -250,7 +254,7 @@ function Queue({ access }: { access: Access }) {
   if (!r || query.isError) return <p role="status">{query.error?.message ?? 'Checking bank credits…'}
     {query.isError && <button onClick={() => void query.refetch()}>Retry</button>}
     {day && <Link to="/bank">Return to today</Link>}</p>
-  const current = r.as_of === r.today
+  const current = r.as_of === r.today && !locked(access)
   const ordered = groups.flatMap(([status]) => r.credits.filter(c => c.state === status))
   const selected = ordered.find(c => c.id === state?.credit || (c.batch === state?.batch && String(c.line) === state?.row))
   const active = selected ?? ordered[0]
@@ -271,7 +275,7 @@ function Queue({ access }: { access: Access }) {
       <span>All open principal<b>{rupees(r.principal)}</b></span>
     </div>
     <p className="bank-notes">Reversed {rupees(r.reversed)} · Fees {rupees(r.fees)} · TDS {rupees(r.tds)}</p>
-    {current ? <div className="bank-tools">
+    {locked(access) ? null : current ? <div className="bank-tools">
       <button aria-expanded={upload} onClick={() => open(upload ? 'closed' : 'upload')}><FileUp size={17}/>Import bank file</button>
       <button className="secondary" aria-expanded={panel === 'manual'} onClick={() => open(panel === 'manual' ? null : 'manual')}><PenLine size={16}/>Manual entries</button>
     </div> : <p className="bank-hint">Historical view · Read only <button onClick={() => changeDay('')}>Return to today</button></p>}
