@@ -203,8 +203,11 @@ def test_rules() -> None:
 
 
 def test_oidc() -> None:
+    from cryptography.fernet import Fernet
+
     s = Settings(
-        issuer="https://id.test",
+        issuer="https://accounts.google.com",
+        factor_key=Fernet.generate_key().decode(),
         client_id="app",
         client_secret="test",
         local_identity=False,
@@ -221,10 +224,16 @@ def test_oidc() -> None:
         "nonce": "ok",
         "email": "owner@example.test",
         "email_verified": True,
-        "amr": ["mfa"],
+        "hd": "example.test",
     }
-    assert claims(s, jwt.encode(data, key, algorithm="RS256"), public, "ok")[2]
+    assert claims(s, jwt.encode(data, key, algorithm="RS256"), public, "ok") == (
+        "1",
+        "owner@example.test",
+    )
     for field, value in (
+        ("hd", None),
+        ("sub", "email:other"),
+        ("azp", "other"),
         ("iss", "bad"),
         ("aud", "bad"),
         ("nonce", "bad"),
@@ -240,29 +249,29 @@ def test_oidc() -> None:
             )
 
 
-@pytest.mark.parametrize("strong", [False, True])
-def test_callback(admin: Engine, monkeypatch: pytest.MonkeyPatch, strong: bool) -> None:
+def test_callback(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     import base64
     from urllib.parse import parse_qs, urlparse
 
-    from twerz.first_owner import issue_owner
+    from test_factors import managed
 
-    monkeypatch.setenv("TWERZ_LOCAL_IDENTITY", "false")
-    monkeypatch.setenv("TWERZ_ISSUER", "https://id.test")
-    monkeypatch.setenv("TWERZ_CLIENT_ID", "app")
-    monkeypatch.setenv("TWERZ_CLIENT_SECRET", "synthetic")
-
-    def provider(_: Settings) -> dict[str, str]:
-        return {"authorization_endpoint": "https://id.test/auth"}
-
-    monkeypatch.setattr("twerz.identity.metadata", provider)
+    managed(monkeypatch)
     cl = TestClient(create_app(), base_url="https://testserver", follow_redirects=False)
+    redirect = cl.get("/api/v1/login?method=google").headers["location"]
+    params = parse_qs(urlparse(redirect).query)
+    assert urlparse(redirect).hostname == "accounts.google.com"
+    assert params["prompt"] == ["select_account"]
+    assert "connection" not in params
+    assert params["redirect_uri"] == ["https://testserver/api/v1/auth/google/callback"]
+    assert cl.get("/api/v1/login?method=email").status_code == 422
+    assert (
+        cl.get("/api/v1/auth/google/callback?error=access_denied").headers["location"]
+        == "/?auth=cancelled"
+    )
     url = cl.get("/api/v1/login").headers["location"]
     args = parse_qs(urlparse(url).query)
 
-    def exchange(
-        _: Settings, code: str, verifier: str, nonce: str
-    ) -> tuple[str, str, bool]:
+    def exchange(_: Settings, code: str, verifier: str, nonce: str) -> tuple[str, str]:
         assert code == "test" and args["nonce"] == [nonce]
         assert args["code_challenge_method"] == ["S256"]
         assert args["code_challenge"] == [
@@ -270,10 +279,10 @@ def test_callback(admin: Engine, monkeypatch: pytest.MonkeyPatch, strong: bool) 
             .decode()
             .rstrip("=")
         ]
-        return "synthetic", "first-admin@example.test", strong
+        return "synthetic", "first-admin@example.test"
 
     monkeypatch.setattr("twerz.access.exchange", exchange)
-    link = "/api/v1/callback?code=test&state=" + args["state"][0]
+    link = "/api/v1/auth/google/callback?code=test&state=" + args["state"][0]
     assert cl.get(link + "x").status_code == 403
     stranger = TestClient(
         create_app(), base_url="https://testserver", follow_redirects=False
@@ -281,14 +290,10 @@ def test_callback(admin: Engine, monkeypatch: pytest.MonkeyPatch, strong: bool) 
     assert stranger.get(link).status_code == 403
     assert cl.get(link).status_code == 303
     assert cl.get(link).status_code == 403
-    refresh(cl)
+    profile = cl.get("/api/v1/session").json()
+    assert profile["factor"] == "setup" and not profile["strong"]
+    assert COOKIE not in cl.cookies
     cl.headers["origin"] = "https://testserver"
-    with admin.begin() as c:
-        code = issue_owner(c, "first-admin@example.test")
-    assert cl.post(
-        "/api/v1/accept",
-        json={"code": code, "company": "Test", "language": "Hindi"},
-    ).status_code == (200 if strong else 403)
     assert cl.post("/api/v1/local?person=owner").status_code == 404
 
 

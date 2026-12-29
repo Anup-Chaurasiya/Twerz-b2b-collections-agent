@@ -59,12 +59,17 @@ def disposable_db() -> Iterator[None]:
                 patch.setenv("TWERZ_DB_NAME", name)
                 patch.setenv("TWERZ_ENV", "test")
                 patch.setenv("TWERZ_ISSUER", "")
+                patch.setenv("TWERZ_FACTOR_KEY", "")
+                patch.setenv("TWERZ_PUBLIC_SIGNUP", "false")
                 cfg = Config("alembic.ini")
                 command.upgrade(cfg, "head")
                 command.downgrade(cfg, "0001")
                 command.upgrade(cfg, "head")
                 yield
         finally:
+            # Dropping a whole test database can outlast the normal API budget
+            # during parallel browser checks. Only the teardown connection changes.
+            c.exec_driver_sql("set statement_timeout = '30s'")
             c.exec_driver_sql(f"drop database {name} with (force)")
     engine.dispose()
 
