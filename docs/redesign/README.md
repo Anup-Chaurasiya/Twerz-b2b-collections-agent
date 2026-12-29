@@ -1,25 +1,12 @@
 # VasooliGuard by Twerz · Frontend redesign
 
-[Competitor research](RESEARCH.md) · [Open the standalone concept](index.html) · [Product stories](../PRODUCT.md) · [Current status](../STATUS.md)
+[Competitor research](RESEARCH.md) · [Product stories](../PRODUCT.md) · [Current status](../STATUS.md)
 
 **Decision proposed** — Open the signed-in product on the work the business needs to finish. A returning owner should immediately see the first decision, the amount at stake and what was last checked. A new owner should reach a verified opening balance without a founder explaining the interface. Accounts staff need a fast, repeatable route from a spreadsheet to a checked invoice.
 
 This is the UI programme. It leaves the product roadmap at Phase 16. UI-00 covers research and a disposable prototype. UI-01 through UI-12 are separate implementation and review cycles. Each can span multiple sessions. No hosted release, real enrolment or live communication is part of this work.
 
-## Current visual review
-
-Open the [five-screen preview](merchant-review.html) to compare first visit, priorities, import, account and sign-in. Only the preview tabs are interactive. This version uses the landing page palette and typefaces. Earlier phase screenshots and prototypes document previous designs.
-
-## Try the original prototype
-
-Open index.html directly in a browser. It is self-contained, with no external requests, persistence or access to the app. The fictional names, assignments and timestamps illustrate a possible owner view on 21 December. Amounts follow the [three-invoice example](../../Twerz-Start/fixtures/README.md) after the approved allocations, before the reversal.
-
-1. Choose **Preview first visit** and **Try a sample import**. Verify the ₹3,50,000 opening amount. Return to the sample workspace.
-2. Choose **Review promise**. Explain why ₹20,000 was missed but ₹50,000 is still open.
-3. Find **030** in Buyers. See why contact is paused. Visit Bank and explain why the unidentified ₹30,000 is still there.
-4. Compare Results with Today. ₹1,30,000 verified plus ₹2,20,000 still open accounts for the original ₹3,50,000 in this example.
-
-This sketches five destinations and a first visit. It omits login, real file handling, edits, administrative tools and most error states. Its fixed figures and inline code belong only in this document. Build the app in React against typed responses. Never ship this file as an application route or seed customer accounts from it.
+See the [desktop and phone review](ui12/README.md) for the implemented workflows.
 
 ## What is being replaced
 

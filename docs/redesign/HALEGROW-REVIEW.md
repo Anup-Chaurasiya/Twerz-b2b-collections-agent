@@ -1,6 +1,6 @@
 # What Twerz should learn from HaleGrow
 
-28 December 2026 · Founder decision memo · [Interactive concept](collections-story.html) · [Phone](story-360.png) · [Desktop](story-1366.png)
+28 December 2026 · Founder decision memo · [Phone](story-360.png) · [Desktop](story-1366.png)
 
 **Decision** — Continue UI-07 and run customer discovery this week. Use one invoice to explain the product. Postpone wider accounting features until a customer can identify the repeated work they would pay us to remove.
 

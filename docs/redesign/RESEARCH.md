@@ -1,6 +1,6 @@
 # What should an owner see after signing in?
 
-[Redesign plan](README.md) · [Interactive concept](index.html)
+[Redesign plan](README.md)
 
 **Recommendation** — Start with the two things the owner needs to decide together. How much remains unpaid? Which payment needs a decision now? Give accounts staff a fast way to find the invoice and finish the work. Put the evidence for each amount one step away.
 
