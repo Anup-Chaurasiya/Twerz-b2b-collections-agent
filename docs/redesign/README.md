@@ -6,9 +6,7 @@
 
 This is the UI programme. It leaves the product roadmap at Phase 16. UI-00 covers research and a disposable prototype. UI-01 through UI-12 are separate implementation and review cycles. Each can span multiple sessions. No hosted release, real enrolment or live communication is part of this work.
 
-## Current visual review
-
-Open the [five-screen preview](merchant-review.html) to compare first visit, priorities, import, account and sign-in. Only the preview tabs are interactive. This version uses the landing page palette and typefaces. Earlier phase screenshots and prototypes document previous designs.
+See the [desktop and phone review](ui12/README.md) for the implemented workflows.
 
 ## What is being replaced
 
