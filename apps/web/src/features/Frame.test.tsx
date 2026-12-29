@@ -34,5 +34,5 @@ it.each([
   expect(screen.getByRole('link', { name: 'Return to Today' }).getAttribute('href')).toBe('/today')
   expect(screen.getAllByRole('banner')).toHaveLength(1)
   expect(fetch).toHaveBeenCalledTimes(1)
-  expect(fetch).toHaveBeenCalledWith('/api/v1/session', { cache: 'no-store' })
+  expect(fetch).toHaveBeenCalledWith('/api/v1/session', { cache: 'no-store', signal: expect.any(AbortSignal) })
 })
