@@ -1,6 +1,7 @@
 import re
 from typing import Literal, Self
 
+from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -18,6 +19,7 @@ class DatabaseSettings(BaseSettings):
         pattern=r"^(twerz_local|twerz_staging|twerz_production|twerz_test_[0-9a-f]{32})$",
     )
     db_host: Literal["127.0.0.1", "db"] = "127.0.0.1"
+    db_port: int = Field(default=55432, ge=1, le=65535)
     integrations: bool = False
 
     @model_validator(mode="after")
@@ -70,12 +72,42 @@ class Settings(DatabaseSettings):
     local_identity: bool = False
     origin: str = "http://localhost:5173"
     issuer: str = ""
+    public_signup: bool = False
+    email_enabled: bool = False
+    migration_enabled: bool = False
+    legacy_proof: bool = False
+    support_email: str = Field(
+        default="", pattern=r"^$|^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+$"
+    )
     client_id: str = ""
     client_secret: SecretStr = SecretStr("")
+    factor_key: SecretStr = SecretStr("")
 
     @model_validator(mode="after")
     def validate_auth(self) -> Self:
         deployed = self.env not in ("local", "test")
+        if self.legacy_proof and (
+            deployed
+            or self.public_signup
+            or self.email_enabled
+            or self.migration_enabled
+            or not re.fullmatch(
+                r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.auth0\.com/", self.issuer
+            )
+        ):
+            raise ValueError("Previous-provider proof requires a local Auth0 tenant")
+        if (
+            (self.issuer or self.email_enabled or self.migration_enabled)
+            and not self.factor_key
+            and not self.local_identity
+        ):
+            raise ValueError("Managed registration requires a factor key")
+        if self.factor_key:
+            Fernet(self.factor_key.get_secret_value())
+            if not self.issuer or not re.fullmatch(
+                r"https://[a-z0-9.-]+(:[0-9]+)?|http://localhost(:[0-9]+)?", self.origin
+            ):
+                raise ValueError("Managed factors require an issuer and secure origin")
         if deployed and self.local_identity:
             raise ValueError("Local identity forbidden")
         if deployed and (
@@ -105,7 +137,7 @@ class Settings(DatabaseSettings):
         ):
             raise ValueError("Separate identity credentials required")
         if self.issuer and (
-            not self.issuer.startswith("https://")
+            (not self.legacy_proof and self.issuer != "https://accounts.google.com")
             or not self.client_id
             or not self.client_secret.get_secret_value()
             or self.local_identity

@@ -29,7 +29,7 @@ def database(
             username=username,
             password=password.get_secret_value(),
             host=settings.db_host,
-            port=5432 if settings.db_host == "db" else 55432,
+            port=5432 if settings.db_host == "db" else settings.db_port,
             database=settings.db_name,
         ),
         pool_size=size,
