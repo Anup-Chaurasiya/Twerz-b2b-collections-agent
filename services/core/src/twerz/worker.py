@@ -34,6 +34,7 @@ class Projection(TypedDict):
 
 def claim(engine: Engine) -> UUID | None:
     with engine.begin() as c:
+        c.execute(text("select expire_access()"))
         token: UUID | None = c.scalar(text("select dispatch_work()"))
         return token
 

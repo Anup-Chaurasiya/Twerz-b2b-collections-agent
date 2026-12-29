@@ -6,6 +6,7 @@ import html
 import json
 from datetime import date, datetime, timedelta
 from io import BytesIO, StringIO
+from pathlib import Path
 from statistics import median
 from typing import Any
 from uuid import UUID, uuid4
@@ -365,7 +366,8 @@ def archive(payload: dict[str, Any], originals: dict[UUID, bytes]) -> bytes:
     page = """<!doctype html><meta charset="utf-8"><title>Case evidence</title>
     <style>body{margin:3em auto;padding:0 1em;max-width:48em;font:16px/1.55 system-ui;color:#173e37;overflow-wrap:anywhere}
     a{color:#075f52}pre{white-space:pre-wrap;background:#f3f6f5;padding:1em}h2{border-top:1px solid #ccc;padding-top:1em}</style>
-    <small>VASOOLIGUARD / PRIVATE CASE REVIEW</small>"""
+    <header><img src="wordmark.png" width="106" height="44" alt="Twerz" style="vertical-align:middle">
+    &nbsp; / &nbsp; <small>PRIVATE CASE REVIEW</small></header>"""
     step = payload["buyer_next_step"]
     page += f"<h1>{html.escape(bill['bill'])} · {html.escape(bill['buyer'])}</h1>"
     page += f"<p>Cutoff {html.escape(str(payload['cutoff']))} · Reviewer {html.escape(payload['reviewer'])}</p>"
@@ -392,6 +394,7 @@ def archive(payload: dict[str, Any], originals: dict[UUID, bytes]) -> bytes:
             + html.escape(json.dumps(payload[name], indent=2, ensure_ascii=False))
             + "</pre>"
         )
+    files["wordmark.png"] = Path(__file__).with_name("wordmark.png").read_bytes()
     files["index.html"] = page.encode()
     files["manifest.json"] = json.dumps(
         {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}, indent=2
