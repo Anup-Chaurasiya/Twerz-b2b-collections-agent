@@ -10,7 +10,7 @@ const path = '/api/v1/worker'
 const errors: Record<string, string> = {
   access_changed: 'Owner access changed.',
   evaluation_error: 'Could not calculate the daily summary.',
-  database_error: 'Database update failed.',
+  database_error: 'The review could not be saved.',
   lease_expired: 'The last review timed out.',
 }
 
@@ -55,7 +55,7 @@ export function Worker(props: Props) {
         body: JSON.stringify(pending.current),
       })
       if (res.status === 409) {
-        setError('The queue changed. Check the latest status before trying again.')
+        setError('The review schedule changed. Check the latest status before trying again.')
       } else if (res.ok) {
         pending.current = null
         setReason('')
@@ -67,10 +67,10 @@ export function Worker(props: Props) {
   }
 
   return <details className={operations ? 'operations' : 'daily-review'} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{operations ? 'Background tasks' : 'Daily summary'}</summary>
-    {open && (query.isError ? <p role="alert">Queue unavailable. Check your account.
+    <summary>{operations ? 'Review schedule' : 'Daily summary'}</summary>
+    {open && (query.isError ? <p role="alert">Couldn’t load daily reviews. Check your connection.
       <button onClick={() => void query.refetch()}>Retry</button></p>
-      : !data ? <p role="status">Checking queue…</p>
+      : !data ? <p role="status">Loading daily reviews…</p>
       : !operations ? <div>
         {summary ? <>
           <div className="line"><strong>{date(summary.day)}</strong>
@@ -83,19 +83,18 @@ export function Worker(props: Props) {
         <legend>Background reviews</legend>
         <div className="line" aria-live="polite">
           <strong>{data.paused ? 'Paused' : data.dead_at ? 'Needs review' : data.expires ? 'Running' : 'Scheduled'}</strong>
-          <span>Queue lag {data.lag_seconds}s · Attempt {data.attempts}/5</span>
         </div>
         {data.error_code && <p className="reason">{errors[data.error_code] ?? 'Review the last failure.'}</p>}
-        {data.dead_at ? <p>Retries stopped {checked(data.dead_at)}. Check the cause before requeuing.</p>
-          : !data.paused && <small>{data.expires ? 'Lease ends ' + checked(data.expires) : 'Next run ' + checked(data.due_at)}</small>}
+        {data.dead_at ? <p>Retries stopped {checked(data.dead_at)}. Check the cause before retrying.</p>
+          : !data.paused && !data.expires && <small>Next review {checked(data.due_at)}</small>}
         <small>Pausing affects this business’s background reviews only. Today stays available.</small>
         <label>Reason for change<input required maxLength={240} value={reason}
           onChange={event => setReason(event.target.value)} /></label>
         <div className="tools">
           <button disabled={!reason.trim()} onClick={() => void change(data.paused ? 'resume' : 'pause')}>
             {data.paused ? 'Resume reviews' : 'Pause reviews'}</button>
-          {data.dead_at && <button disabled={!reason.trim()} onClick={() => void change('redrive')}>Requeue failed job</button>}
-          <button className="language" onClick={() => { setError(''); void query.refetch() }}>Refresh queue</button>
+          {data.dead_at && <button disabled={!reason.trim()} onClick={() => void change('redrive')}>Retry review</button>}
+          <button className="language" onClick={() => { setError(''); void query.refetch() }}>Refresh reviews</button>
         </div>
         {busy && <p role="status">Updating reviews…</p>}
         {error && <p role="alert">{error}</p>}

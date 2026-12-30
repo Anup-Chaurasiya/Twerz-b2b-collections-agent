@@ -1,4 +1,4 @@
-import { Activity, ArrowUpRight, Building2, ChartNoAxesCombined, ChevronDown, CircleUserRound, Ellipsis, FileUp, Users, Files, Landmark, LayoutDashboard, Search, X } from 'lucide-react'
+import { ArrowUpRight, Building2, ChartNoAxesCombined, ChevronDown, CircleUserRound, Ellipsis, FileUp, Users, Files, Landmark, LayoutDashboard, Search, X } from 'lucide-react'
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { Link, useLocation, useNavigationType } from 'react-router'
 import type { components } from '../schema'
@@ -7,7 +7,7 @@ import logo from '../twerz.png'
 
 const paths = {
   Today: LayoutDashboard, Buyers: Users, Invoices: Files, Imports: FileUp, Bank: Landmark, Results: ChartNoAxesCombined,
-  Account: CircleUserRound, More: Ellipsis, Status: Activity,
+  Account: CircleUserRound, More: Ellipsis,
 }
 
 export function Icon({ name }: { name: keyof typeof paths }) {
@@ -43,7 +43,7 @@ type Business = components['schemas']['Business']
 type Origin = { href: string, top: number, buyer?: string }
 
 export function Frame({ business, children }: { business: Business, children: ReactNode }) {
-  const { pathname, key } = useLocation()
+  const { pathname, key, hash } = useLocation()
   const action = useNavigationType()
   const dialog = useRef<HTMLDialogElement>(null)
   const finder = useRef<HTMLDialogElement>(null)
@@ -61,7 +61,6 @@ export function Frame({ business, children }: { business: Business, children: Re
     ...(business.role !== 'viewer' ? [['Bank', '/bank', 'Reconcile payments']] : []),
     ...(reports ? [['Results', '/results', 'Reports and exports']] : []),
     ['Account', '/account', 'Team and business settings'],
-    ['Status', '/status', 'Service availability'],
   ].filter(([name, , info]) => (name + ' ' + info).toLowerCase().includes(term.trim().toLowerCase()))
 
   useEffect(() => {
@@ -80,6 +79,12 @@ export function Frame({ business, children }: { business: Business, children: Re
     if (dialog.current?.open) dialog.current.close()
     if (finder.current?.open) finder.current.close()
     const root = content.current!
+    const requests = hash === '#requests' && root.querySelector<HTMLElement>('#requests')
+    if (requests) {
+      requests.focus({ preventScroll: true })
+      requests.scrollIntoView({ block: 'start' })
+      return
+    }
     const origin = action === 'POP' && origins.current.get(key)
     if (!origin) {
       root.focus({ preventScroll: true })
@@ -108,7 +113,7 @@ export function Frame({ business, children }: { business: Business, children: Re
     document.addEventListener('focusin', stop)
     restore()
     return stop
-  }, [action, key])
+  }, [action, key, hash])
 
   function link(name: keyof typeof paths, to: string) {
     return <Link to={to} aria-current={active === to ? 'page' : undefined}
@@ -117,7 +122,6 @@ export function Frame({ business, children }: { business: Business, children: Re
   const extras = <>
     {reports && link('Results', '/results')}
     {link('Account', '/account')}
-    {link('Status', '/status')}
   </>
   return <div className="frame">
     <aside className="rail">
@@ -132,7 +136,6 @@ export function Frame({ business, children }: { business: Business, children: Re
           {reports && link('Results', '/results')}
           <div className="rail-label">Manage</div>
           {link('Account', '/account')}
-          {link('Status', '/status')}
         </div>
         <button className="more" aria-haspopup="dialog" aria-current={active === '/results' || active === '/account' ? 'page' : undefined}
           onClick={() => dialog.current?.showModal()}><Icon name="More" />More</button>

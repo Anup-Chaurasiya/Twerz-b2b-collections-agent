@@ -7,7 +7,13 @@
 .requests small { font-size:13px; line-height:1.5; }
 .requests fieldset, .vg-admin .requests fieldset { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; border:0; margin:0; padding:0; }
 .requests textarea { width:100%; padding:10px; resize:vertical; font:inherit; border:1px solid var(--line); border-radius:8px; }
-.requests label { display:grid; gap:6px; }
+.requests label { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+.account .requests select { margin-top:0; }
+.account .requests textarea { padding:9px 11px; font-weight:400; line-height:1.45; min-height:86px; }
+.account .requests fieldset small { margin:-4px 0 0; color:var(--muted); }
+.account .requests h3 { border-top:1px solid var(--line); padding-top:18px; margin-bottom:10px; }
+.account .requests > button { background:transparent; color:var(--green); border:1px solid var(--line); margin:4px 6px 0 0; }
+.account .requests > button:hover { background:var(--wash); }
 .requests button { justify-self:start; }
 .vg-admin .requests form { display:block; padding:0; border:0; }
 .vg-admin summary { cursor:pointer; color:var(--green); font-weight:600; padding:12px 0; }

@@ -8,7 +8,7 @@
               url('./silk.jpg') center / cover no-repeat #0a372f;
   color: #162c30;
 }
-.vg-top, .vg-foot, .vg-help, .vg-help a, .vg-top button, .vg-methods > a, .vg-methods button,
+.vg-top, .vg-welcome .legal-links, .vg-help, .vg-help a, .vg-top button, .vg-methods > a, .vg-methods button,
 .vg-or, .vg-steps, .vg-steps li {
   display: flex;
   align-items: center;
@@ -17,7 +17,7 @@
 .vg-top { grid-column: 1/-1; justify-content: space-between; padding: 24px 5vw; color: #fff; }
 .vg-top .brand { height: 44px; padding: 0; gap: 10px; color: #fff; font-size: 25px; letter-spacing: -.05em; }
 .vg-top .brand img { width: 42px; height: 42px; background: #fff; border-radius: 11px; }
-.vg-top button, .vg-foot button, .vg-foot a {
+.vg-top button, .vg-welcome .legal-links a {
   background: transparent;
   color: inherit;
   padding: 0;
@@ -27,8 +27,8 @@
 }
 .vg-top button { font-size: 14px; padding-inline: 8px; gap: 6px; }
 .vg-welcome :is(button,a):hover { text-decoration: underline; text-underline-offset: 4px; }
-.vg-foot { grid-column: 2; font-size: 13px; padding: 20px 0; gap: 15px; color: #f2f8f5; justify-content: center; }
-.vg-top :focus-visible, .vg-foot :focus-visible { outline-color: #fff; }
+.vg-welcome .legal-links { grid-column: 2; font-size: 13px; padding: 20px 0; gap: 15px; color: #f2f8f5; justify-content: center; }
+.vg-top :focus-visible, .vg-welcome .legal-links :focus-visible { outline-color: #fff; }
 .vg-welcome dialog { border: none; border-radius: 18px; color: inherit; padding: 26px; width: min(92%,430px); }
 .vg-welcome dialog::backdrop { background: #032d27a8; }
 .vg-welcome dialog h2 { margin: 0; }
@@ -141,10 +141,10 @@
 .vg-welcome .vg-methods form > button { background: #006653; letter-spacing: 0; }
 .vg-welcome .vg-methods form > button:hover { background: #004f42; text-decoration: none; }
 .vg-welcome .vg-methods :is(a,button) { transition: background .15s, border-color .15s; }
-.vg-welcome .vg-top button:hover, .vg-welcome .vg-foot button:hover { background: transparent; }
+.vg-welcome .vg-top button:hover { background: transparent; }
 @media (max-height: 760px) {
   .vg-top { padding-block: 12px; }
-  .vg-foot { padding-block: 10px; }
+  .vg-welcome .legal-links { padding-block: 10px; }
   .vg-welcome .gate { padding-block: 22px 16px; }
 }
 @media (max-width: 820px) {
@@ -158,11 +158,14 @@
   .vg-welcome .gate { grid-column: 1; width: min(380px, 100% - 28px); padding-inline: clamp(16px, 5vw, 26px); }
   .vg-welcome .gate h1 { font-size: 32px; }
   .vg-welcome .vg-methods label input[type=email] { font-size: 16px; }
-  .vg-foot { grid-column: 1; gap: 10px; }
+  .vg-welcome .legal-links { grid-column: 1; gap: 10px; }
   .vg-steps { font-size: 12px; gap: 4px; }
   .vg-steps li { gap: 3px; }
   .vg-steps li::before { width: 19px; line-height: 19px; }
 }
-.vg-term { background:#dff4e9; color:#094639; padding:10px var(--gutter); font-size:14px; }
+.vg-term { background:var(--wash); color:#094639; padding:10px 14px; font-size:14px; margin:0 auto 20px; max-width:70rem; border-radius:8px; }
 .vg-term.locked { background:#fff0d4; color:#763a04; }
 .vg-term a { color:inherit; font-weight:650; }
+
+.legal-links a { display:inline-flex; align-items:center; min-height:44px; text-underline-offset:3px; }
+.account .legal-links { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:16px; font-size:14px; color:var(--muted); }

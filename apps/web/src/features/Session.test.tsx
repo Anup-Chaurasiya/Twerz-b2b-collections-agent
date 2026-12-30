@@ -380,11 +380,29 @@ it('preserves a request key on retry and limits the request to the selected busi
   fireEvent.change(screen.getByLabelText('Request type'),{target:{value:'support'}})
   fireEvent.change(screen.getByLabelText('Message'),{target:{value:'Access help'}})
   fireEvent.click(screen.getByText('Submit request'))
-  await screen.findByText(/Check your permissions/)
+  await screen.findByText(/retry the same message/)
   fireEvent.click(screen.getByText('Submit request'))
   await screen.findByText('Request submitted for review.')
   expect(fetch.mock.calls[2][1]?.body).toBe(fetch.mock.calls[3][1]?.body)
   expect(JSON.parse(String(fetch.mock.calls[2][1]?.body))).toMatchObject({bid:'a',category:'support',message:'Access help'})
+})
+
+it.each(['/buyers', '/invoices'])('restores the directory after sign-in at %s', path => {
+  rememberLogin(path, '')
+  expect(takeLogin()).toBe(path)
+  expect(takeLogin()).toBeUndefined()
+})
+
+it.each(['read', 'write'])('returns to sign-in on an expired support %s', async action => {
+  const owner = {...active, choices:[{...one, access_status:'trial'}]}
+  start('/account', owner, ...(action === 'write' ? [[]] : []), 401, anonymous)
+  if (action === 'write') {
+    await screen.findByText('No requests on this page.')
+    fireEvent.change(screen.getByLabelText('Message'), {target:{value:'Renew access'}})
+    fireEvent.click(screen.getByText('Submit request'))
+  }
+  await screen.findByText(/Continue to sign in/)
+  expect(screen.queryByLabelText('Message')).toBeNull()
 })
 
 it('keeps skipped setup local to the selected business', async () => {

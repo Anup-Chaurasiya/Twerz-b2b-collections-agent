@@ -49,7 +49,9 @@ function RequestForm({csrf,bid,item,saved,refreshSession}:Props & {item?:Item,sa
       const response = await fetch('/api/v1/requests',{
         method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body),
       })
+      if (response.status===401) throw new SessionExpired()
       if (response.ok) saved()
+      else if (response.status>=500) setError('Couldn’t confirm submission. Refresh requests or retry the same message.')
       else setError(response.status===409 ?
         'Check your requests. Only one renewal can be pending.' : 'Couldn’t save. Check your permissions and refresh.')
     } catch (error) {
@@ -99,6 +101,7 @@ export function Requests({csrf,bid,business,refreshSession}:Props) {
       }),signal)
       const path = '/api/v1/requests?bid='+bid+'&'
       const result = await fetch(path+'offset='+offset,{signal,cache:'no-store'})
+      if (result.status===401) throw new SessionExpired()
       if (!result.ok) throw new Error()
       return result.json()
     },retry:false,gcTime:0,refetchOnWindowFocus:false,
@@ -110,7 +113,7 @@ export function Requests({csrf,bid,business,refreshSession}:Props) {
     if (offset) setOffset(0)
     else void query.refetch()
   }
-  return <section className="requests" id="requests">
+  return <section className="requests" id="requests" tabIndex={-1}>
     {bid ? <h2>Renewal and support</h2> : <label>Show requests<select value={state}
       onChange={e=>{setState(e.target.value);setOffset(0);setNotice('')}}>
       <option value="all">All requests</option><option value="open">Open requests</option>
@@ -118,8 +121,8 @@ export function Requests({csrf,bid,business,refreshSession}:Props) {
       <option value="closed">Closed requests</option>
     </select></label>}
     {bid && <>
-      <p>Administrators review requests manually. Check here for replies. Submitting a request leaves access unchanged.</p>
-      <RequestForm key={revision} bid={bid} csrf={csrf} saved={saved}/>
+      <p>Check here for replies. Access changes only after an administrator approves your renewal.</p>
+      <RequestForm key={revision} bid={bid} csrf={csrf} saved={saved} refreshSession={refreshSession}/>
     </>}
     {notice && <p role="status">{notice}</p>}
     <h3>{bid?'Your requests':'Review queue'}</h3>
@@ -137,6 +140,10 @@ export function Requests({csrf,bid,business,refreshSession}:Props) {
       </>}
     {offset>0 && <button onClick={()=>setOffset(offset-30)}>Previous requests</button>}
     {query.data?.length===30 && <button onClick={()=>setOffset(offset+30)}>Next requests</button>}
-    <button onClick={()=>{setNotice('');void query.refetch()}}>Refresh requests</button>
+    <button disabled={query.isFetching} onClick={()=>{
+      setNotice('')
+      void query.refetch()
+      if (bid) refreshSession?.()
+    }}>Refresh requests</button>
   </section>
 }

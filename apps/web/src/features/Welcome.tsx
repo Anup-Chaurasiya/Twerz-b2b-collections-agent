@@ -3,23 +3,20 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Brand } from './Frame'
 import './welcome.css'
 
-const notes = {
-  Help: 'Return with the same sign-in method you used the first time. If you received an invitation, sign in with the invited address and enter your code.',
-  Privacy: 'Google verifies your identity when you choose Google. For email sign-in, Twerz sends a one-time code to your work address through its email service.',
-  Terms: 'The first eligible business gets a 14-day trial per verified owner. Additional trials need approval. When access expires, your records stay available to view.',
+export function LegalLinks() {
+  return <div className="legal-links" role="group" aria-label="Legal">
+    <a href="https://twerz.com/terms/" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+    <span aria-hidden="true">·</span>
+    <a href="https://twerz.com/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+  </div>
 }
 
 export function Welcome({children, logout, support}: {children: ReactNode, logout?: ReactNode, support?: ReactNode}) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [topic, setTopic] = useState<keyof typeof notes>('Help')
-  function explain(key: keyof typeof notes) {
-    setTopic(key)
-    dialog.current?.showModal()
-  }
   return <div className="vg-welcome">
     <div className="vg-top">
       <Brand/>
-      {logout ?? <button onClick={() => explain('Help')}><CircleHelp size={23}/> Help</button>}
+      {logout ?? <button onClick={() => dialog.current?.showModal()}><CircleHelp size={23}/> Help</button>}
     </div>
     <main className="access gate">{children}</main>
     <div className="vg-story">
@@ -28,14 +25,10 @@ export function Welcome({children, logout, support}: {children: ReactNode, logou
         <p>AI-powered receivables management to track overdue invoices, follow up on payment commitments and resolve payment issues while keeping buyer relationships on track.</p>
       </div>
     </div>
-    <div className="vg-foot">
-      <button onClick={() => explain('Privacy')}>Privacy</button> ·
-      <button onClick={() => explain('Terms')}>Terms</button> ·
-      <a href="/status">Service status</a>
-    </div>
+    <LegalLinks/>
     <dialog ref={dialog} aria-labelledby="vg-topic">
-      <h2 id="vg-topic">{topic === 'Terms' ? 'Trial terms' : topic === 'Privacy' ? 'Sign-in privacy' : 'Sign-in help'}</h2>
-      <p>{notes[topic]}</p>
+      <h2 id="vg-topic">Sign-in help</h2>
+      <p>Return with the same sign-in method you used the first time. If you received an invitation, sign in with the invited address and enter your code.</p>
       {support}
       <form method="dialog"><button>Close</button></form>
     </dialog>

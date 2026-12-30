@@ -15,7 +15,7 @@ function open(summary = false) {
   render(<QueryClientProvider client={new QueryClient()}>
     <Worker {...(summary ? { day: '2026-12-18' } : { operations: true as const })} bid="one" csrf="test" />
   </QueryClientProvider>)
-  fireEvent.click(screen.getByText(summary ? 'Daily summary' : 'Background tasks'))
+  fireEvent.click(screen.getByText(summary ? 'Daily summary' : 'Review schedule'))
 }
 
 it('requires a reason and reuses the redrive request on a lost response', async () => {
@@ -27,14 +27,14 @@ it('requires a reason and reuses the redrive request on a lost response', async 
     return new Response(null, { status: 409 })
   })
   open()
-  const retry = await screen.findByText('Requeue failed job')
+  const retry = await screen.findByText('Retry review')
   fireEvent.change(screen.getByLabelText('Reason for change'), { target: { value: '   ' } })
   expect(retry.hasAttribute('disabled')).toBe(true)
   fireEvent.change(screen.getByLabelText('Reason for change'), { target: { value: 'Reviewed' } })
   fireEvent.click(retry)
   await screen.findByText(/Could not confirm/)
   fireEvent.click(retry)
-  await screen.findByText(/queue changed/)
+  await screen.findByText(/review schedule changed/)
   expect(calls).toHaveLength(2)
   expect(calls[0]).toEqual(calls[1])
   expect(JSON.parse(calls[0])).toMatchObject({ action: 'redrive', version: 'original', reason: 'Reviewed' })
@@ -43,8 +43,8 @@ it('requires a reason and reuses the redrive request on a lost response', async 
 it('hides operational details after a business switch', async () => {
   vi.stubGlobal('fetch', async () => Response.json({ ...dead, business: 'two' }))
   open()
-  await screen.findByText(/Queue unavailable/)
-  expect(screen.queryByText('Requeue failed job')).toBeNull()
+  await screen.findByText(/Couldn’t load daily reviews/)
+  expect(screen.queryByText('Retry review')).toBeNull()
 })
 
 it('shows the owner totals and confirms a pause from refreshed state', async () => {

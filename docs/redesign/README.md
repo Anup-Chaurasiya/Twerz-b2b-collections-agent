@@ -1,4 +1,4 @@
-# VasooliGuard by Twerz · Frontend redesign
+# Twerz · Frontend redesign
 
 [Competitor research](RESEARCH.md) · [Product stories](../PRODUCT.md) · [Current status](../STATUS.md)
 

@@ -1,4 +1,7 @@
 .directory { container-type: inline-size; }
+.directory-empty { margin-top: 24px; padding: clamp(20px, 4cqi, 40px); background: white; border: 1px solid var(--line); border-radius: var(--curve); }
+.directory-empty p { max-width: 46ch; margin: 8px 0 18px; }
+.directory-empty .primary { display: inline-flex; align-items: center; padding: 8px 16px; color: white; text-decoration: none; }
 .directory .day-title { margin-bottom: 0; }
 .directory .day-title + p { margin: 6px 0 22px; font-size: 14px; }
 .directory-tools { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; }

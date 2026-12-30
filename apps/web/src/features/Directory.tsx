@@ -37,7 +37,13 @@ export function Directory({ page, data, viewer, directories = initialFilters, on
       <h1>{invoices ? 'Invoices' : 'Buyers'}</h1>
       {invoices && <Link className="import-link" to="/imports">{viewer ? 'Import history' : 'Import & history'}</Link>}
     </div>
-    {data && <>
+    {data && !total && <div className="directory-empty">
+      <h2>{invoices ? 'No invoices yet' : 'No buyers yet'}</h2>
+      <p>{viewer ? 'An owner or operator can import invoices. Buyers and their balances will appear here after confirmation.'
+        : 'Import your invoices to add buyers and see their outstanding balances.'}</p>
+      {!viewer && <Link className="primary" to="/imports">Import invoices</Link>}
+    </div>}
+    {data && !!total && <>
       <p>From Today’s queue · <Day value={data.day} /></p>
       <div className="directory-tools">
         <label><Search size={18} aria-hidden="true" />
@@ -70,8 +76,7 @@ export function Directory({ page, data, viewer, directories = initialFilters, on
             <ChevronRight size={18} aria-hidden="true" />
           </Link>
         })}
-        {!rows.length && <div className="no-results">{total ? <>No matching {page}. <button onClick={() => update(defaults)}>Clear filters</button></>
-          : <>No {page} in Today’s queue.</>}</div>}
+        {!rows.length && <div className="no-results">No matching {page}. <button onClick={() => update(defaults)}>Clear filters</button></div>}
       </div>
     </>}
   </>
