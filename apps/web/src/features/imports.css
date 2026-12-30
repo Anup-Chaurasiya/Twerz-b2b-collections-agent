@@ -89,3 +89,14 @@
   .imports .totals strong { margin-top: 2px; }
   .imports .line small { margin-left: 0; }
 }
+
+.imports .tally { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 16px; overflow-wrap: anywhere; }
+.tally summary { cursor: pointer; font-weight: 600; padding-block: 10px; }
+.tally button { margin: 12px 12px 0 0; }
+.tally code { display: block; user-select: all; }
+.imports .tally .tally-confirm { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.imports .tally input[type=checkbox] { width: 20px; height: 20px; flex: none; }
+.imports .snapshot { border-block: 1px solid var(--line); padding: 16px 0; margin: 16px 0; }
+.imports .snapshot details { border-bottom: 1px solid var(--line); }
+.imports .snapshot summary { line-height: 1.55; font-weight: 500; }
+.imports .snapshot select { width: 100%; min-width: 0; }
