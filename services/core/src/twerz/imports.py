@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from twerz import book_store as store
 from twerz.books import (
@@ -62,6 +62,49 @@ UPLOAD = {
 
 def layout(headers: list[str]) -> str:
     return digest(json.dumps(headers))
+
+
+def save_preview(
+    c: Connection,
+    bid: UUID,
+    p: Preview,
+    key: UUID,
+    fp: str,
+    file_hash: str,
+    layout_id: str,
+    mapping: list[int],
+    at: datetime,
+) -> None:
+    p.preview_hash = digest(f"{bid}/{fp}/{p.model_dump_json()}")
+    c.execute(
+        text("""insert into import_batches(bid,id,company,as_of,file_hash,layout,mapping,preview)
+        values(:bid,:id,:company,:day,:hash,:layout,:mapping,cast(:preview as jsonb))"""),
+        {
+            "bid": bid,
+            "id": p.id,
+            "company": p.company,
+            "day": p.as_of,
+            "hash": file_hash,
+            "layout": layout_id,
+            "mapping": mapping,
+            "preview": p.model_dump_json(),
+        },
+    )
+    store.record(c, bid, key, fp, "preview", p, at)
+
+
+def apply_preview(
+    c: Connection, bid: UUID, p: Preview, body: Confirmation, fp: str, at: datetime
+) -> Preview:
+    if (
+        body.preview_hash != p.preview_hash
+        or body.version != p.version
+        or p.version != store.revision(c, bid)
+    ):
+        raise HTTPException(409, "Books changed. Preview the file again")
+    store.confirm(c, bid, p)
+    store.record(c, bid, body.request_id, fp, "commit", p, at)
+    return p
 
 
 def routes(
@@ -138,22 +181,9 @@ def routes(
                 file_total=total,
                 tracked_total=tracked,
             )
-            p.preview_hash = digest(f"{bid}/{fp}/{p.model_dump_json()}")
-            c.execute(
-                text("""insert into import_batches(bid,id,company,as_of,file_hash,layout,mapping,preview)
-                values(:bid,:id,:company,:day,:hash,:layout,:mapping,cast(:preview as jsonb))"""),
-                {
-                    "bid": bid,
-                    "id": p.id,
-                    "company": company,
-                    "day": day,
-                    "hash": file_hash,
-                    "layout": layout(headers),
-                    "mapping": mapping,
-                    "preview": p.model_dump_json(),
-                },
+            save_preview(
+                c, bid, p, key, fp, file_hash, layout(headers), mapping, clock()
             )
-            store.record(c, bid, key, fp, "preview", p, clock())
             return p
 
     @app.post("/api/v1/imports/{batch}/commit")
@@ -163,16 +193,23 @@ def routes(
             fp = digest(f"commit/{batch}/{body.model_dump_json()}")
             if store.replay(c, bid, body.request_id, fp):
                 return store.load(c, bid, batch, True)
+            layout_id = c.scalar(
+                text("select layout from import_batches where bid=:bid and id=:batch"),
+                {"bid": bid, "batch": batch},
+            )
+            if layout_id == "tally-v1":
+                raise HTTPException(409, "Confirm through the paired company")
             p = store.load(c, bid, batch)
-            if (
-                body.preview_hash != p.preview_hash
-                or body.version != p.version
-                or p.version != store.revision(c, bid)
+            now = clock()
+            if layout_id == "daily-xml-v1" and (
+                not request.app.state.daily_xml
+                or business_day(now) != p.as_of
+                or not c.scalar(
+                    text("select daily_review(:b,:id)"), {"b": bid, "id": batch}
+                )
             ):
-                raise HTTPException(409, "Books changed. Preview the file again")
-            store.confirm(c, bid, p)
-            store.record(c, bid, body.request_id, fp, "commit", p, clock())
-            return p
+                raise HTTPException(409, "Review the current paired snapshot")
+            return apply_preview(c, bid, p, body, fp, now)
 
     @app.get("/api/v1/imports")
     def recent(request: Request, before: int = 2**53 - 1) -> list[store.Summary]:
