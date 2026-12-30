@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { QueryCache, QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import type { components } from '../schema'
 import { Platform } from './Platform'
 import { Security } from './Security'
-import { Methods, Welcome } from './Welcome'
+import { LegalLinks, Methods, Welcome } from './Welcome'
 import { Books } from './Books'
 import { Frame, Icon, LoadingState } from './Frame'
 import { initialFilters } from './Directory'
@@ -324,7 +324,7 @@ function AccessForm({ account, books, today, user, current, expired, refresh, al
     {current.access_status && current.access_status !== 'existing' && <div className={'vg-term' + (locked ? ' locked' : '')} role="status">
       {locked ? (current.access_status === 'pending' ? 'Trial approval pending. Read-only access.' : 'Access expired. Your records are read-only.') :
         (current.access_status === 'trial' ? 'Free trial' : 'Access') + ' ends ' + ends + ' IST.'} {current.access_status==='trial' && current.access_until && <TrialDays until={current.access_until}/>}
-      {managedOwner && <a href="/account#requests">Renewal and support</a>}
+      {managedOwner && <Link to="/account#requests">Renewal and support</Link>}
     </div>}
     {today ? <Today directories={directories} onFilter={setDirectories} business={visible} csrf={user.csrf} filter={{ all, setAll, language, setLanguage, lookup, setLookup }} />
       : books ? <Books business={visible} csrf={user.csrf} />
@@ -349,7 +349,7 @@ function AccessForm({ account, books, today, user, current, expired, refresh, al
                 {action === 'accept' && feedback}
               </details>
             </div>
-            {managedOwner && <div className="account-panel"><Requests csrf={user.csrf} bid={current.bid}/></div>}
+            {managedOwner && <div className="account-panel"><Requests csrf={user.csrf} bid={current.bid} refreshSession={refresh}/></div>}
             <div className="account-panel">
               <h2>Today language</h2>
               <p>Choose the language for Today in this session.</p>
@@ -376,11 +376,12 @@ function AccessForm({ account, books, today, user, current, expired, refresh, al
               </form>
             </div>
             <div className="account-panel">
-              <h2>Owner operations</h2>
+              <h2>Daily reviews</h2>
               <Worker operations bid={current.bid} csrf={user.csrf} />
             </div>
           </div>}
         </div>
+        <LegalLinks/>
       </main>}
   </Frame></QueryClientProvider>
 }

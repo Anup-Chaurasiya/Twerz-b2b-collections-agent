@@ -1,5 +1,7 @@
 import hmac
+from collections import deque
 from datetime import datetime
+from time import monotonic
 from typing import Any, Literal
 from uuid import UUID
 
@@ -75,6 +77,8 @@ class Business(BaseModel):
     results_enabled: bool = False
     review_enabled: bool = False
     simulated_mail: bool = False
+    tally_fixture: bool | None = None
+    daily_xml: bool | None = None
     bid: UUID
     name: str
     role: str
@@ -135,6 +139,8 @@ def session(c: Connection, r: Request, write: bool = True) -> Profile:
             results_enabled=objects.allowed(item["bid"]),
             review_enabled=objects.allowed(item["bid"], "REVIEW"),
             simulated_mail=not r.app.state.deployed,
+            daily_xml=r.app.state.daily_xml,
+            tally_fixture=r.app.state.issuer == "local-fixture",
         )
         for item in c.execute(text("select * from choices()")).mappings()
     ]
@@ -229,12 +235,50 @@ def routes(app: FastAPI, engine: Engine, s: Settings) -> None:
     identity_db = database(s, identity=True)
     factors.routes(app, identity_db, s)
     email_login.routes(app, identity_db, s)
+    app.state.daily_xml = s.daily_xml
     app.state.issuer = "local-fixture" if s.local_identity else s.issuer
+    device_attempts: deque[float] = deque()
     callback_path = LEGACY_CALLBACK if s.legacy_proof else CALLBACK
 
     @app.middleware("http")
     async def protect(r: Request, call_next: Any) -> Response:
-        if r.method not in ("GET", "HEAD") and r.headers.get("origin") != s.origin:
+        device = r.url.path == "/api/v1/tally/device" and s.env in ("test", "local")
+        if r.url.path.startswith("/api/v1/daily"):
+            if not s.daily_xml:
+                return Response(status_code=404)
+            if r.url.path == "/api/v1/daily/device":
+                device = True
+                size = r.headers.get("content-length", "")
+                if (
+                    not size.isdecimal()
+                    or len(size) > 7
+                    or int(size) > 1048576
+                    or "transfer-encoding" in r.headers
+                ):
+                    return Response(status_code=413)
+        if r.url.path.startswith("/api/v1/tally") and not s.local_identity:
+            return Response(status_code=403)
+        if device:
+            now = monotonic()
+            while device_attempts and device_attempts[0] <= now - 60:
+                device_attempts.popleft()
+            if len(device_attempts) >= 60:
+                return Response(status_code=429)
+            device_attempts.append(now)
+        if r.url.path.startswith("/api/v1/tally") and r.method == "POST":
+            size = r.headers.get("content-length", "")
+            if (
+                not size.isdecimal()
+                or len(size) > 4
+                or int(size) > 1024
+                or "transfer-encoding" in r.headers
+            ):
+                return Response(status_code=413)
+        if (
+            not device
+            and r.method not in ("GET", "HEAD")
+            and r.headers.get("origin") != s.origin
+        ):
             return Response(status_code=403)
         response: Response = await call_next(r)
         if (

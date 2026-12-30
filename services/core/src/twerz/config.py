@@ -70,6 +70,7 @@ class Settings(DatabaseSettings):
     runtime_password: SecretStr = SecretStr("synthetic-runtime-only")
     identity_password: SecretStr = SecretStr("synthetic-identity-only")
     local_identity: bool = False
+    daily_xml: bool = False
     origin: str = "http://localhost:5173"
     issuer: str = ""
     public_signup: bool = False

@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
 from twerz.api import create_app
@@ -33,6 +33,13 @@ def test_deployed_readiness_at_migration_head(
     with TestClient(create_app()) as client:
         monkeypatch.setattr(settings, "env", "staging")
         assert client.get("/health/ready").status_code == 200
+        with admin.begin() as c:
+            c.execute(text("update alembic_version set version_num='0026'"))
+        try:
+            assert client.get("/health/ready").status_code == 503
+        finally:
+            with admin.begin() as c:
+                c.execute(text("update alembic_version set version_num='0027'"))
 
 
 def test_outage(monkeypatch: pytest.MonkeyPatch) -> None:

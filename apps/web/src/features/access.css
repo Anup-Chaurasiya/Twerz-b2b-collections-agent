@@ -9,8 +9,14 @@
 .access label { font-weight: 550; }
 .access input:not([type=checkbox]), .access select {
   display: block; width: 100%; margin-top: .45rem; box-sizing: border-box;
-  font: 400 1rem system-ui; padding: .8rem; color: inherit; background: white;
+  font: 400 15px/1.4 "DM Sans", sans-serif; padding: 8px 11px; min-height: 40px; color: inherit; background: white;
   border: 1px solid #79918a; border-radius: .4rem;
+}
+.access textarea { font: 400 15px/1.45 "DM Sans", sans-serif; color: inherit; }
+.access :is(input, textarea, select) { transition: border-color .15s, box-shadow .15s; }
+.access :is(input, textarea, select):focus-visible { border-color: var(--green); box-shadow: 0 0 0 3px var(--wash); outline: 2px solid var(--green); outline-offset: 1px; }
+@media (pointer: coarse), (max-width: 760px) {
+  .access :is(input:not([type=checkbox]), select, textarea) { font-size: 16px; min-height: 44px; }
 }
 .access :focus-visible { outline: 3px solid #147964; outline-offset: 3px; }
 .access a { color: #165447; }

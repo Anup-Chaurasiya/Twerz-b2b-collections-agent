@@ -100,7 +100,7 @@ it.each(['operator', 'viewer'])('keeps owner actions off the direct account rout
     <Access account />
   </MemoryRouter></QueryClientProvider>)
   await screen.findByText('Business access')
-  expect(screen.queryByText('Background tasks')).toBeNull()
+  expect(screen.queryByText('Review schedule')).toBeNull()
   expect(screen.queryByText('Create invitation')).toBeNull()
   expect(fetch).toHaveBeenCalledTimes(1)
 })

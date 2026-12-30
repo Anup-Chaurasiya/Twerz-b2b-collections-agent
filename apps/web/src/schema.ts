@@ -255,6 +255,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_api_v1_daily_get"];
+        put?: never;
+        /** Change */
+        post: operations["change_api_v1_daily_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/daily/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive */
+        post: operations["receive_api_v1_daily_device_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/daily/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_daily_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/platform/dashboard": {
         parameters: {
             query?: never;
@@ -575,6 +627,92 @@ export interface paths {
         put?: never;
         /** Webhook */
         post: operations["webhook_api_v1_mail_webhook_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tally": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read */
+        get: operations["read_api_v1_tally_get"];
+        put?: never;
+        /** Change */
+        post: operations["change_api_v1_tally_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tally/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Device */
+        post: operations["device_api_v1_tally_device_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tally/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause */
+        post: operations["pause_api_v1_tally_pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tally/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_tally_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tally/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm */
+        post: operations["confirm_api_v1_tally_confirm_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1276,6 +1414,10 @@ export interface components {
              * @default false
              */
             simulated_mail: boolean;
+            /** Tally Fixture */
+            tally_fixture?: boolean | null;
+            /** Daily Xml */
+            daily_xml?: boolean | null;
             /**
              * Bid
              * Format: uuid
@@ -1428,6 +1570,32 @@ export interface components {
              */
             day: string;
         };
+        /** ConfirmSnapshot */
+        ConfirmSnapshot: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Preview Hash */
+            preview_hash: string;
+            /** Version */
+            version: number;
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /** Device */
+            device: number;
+            /**
+             * Batch
+             * Format: uuid
+             */
+            batch: string;
+            /** Link Csv */
+            link_csv: boolean;
+        };
         /** Confirmation */
         Confirmation: {
             /**
@@ -1561,6 +1729,72 @@ export interface components {
             approved_by: string | null;
             /** Approved At */
             approved_at: string | null;
+        };
+        /** DailyControl */
+        DailyControl: {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /** Expected */
+            expected: string | null;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Guid */
+            guid: string;
+            /** Company */
+            company: string;
+            /** Revoke */
+            revoke: boolean;
+        };
+        /** DailyReview */
+        DailyReview: {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /**
+             * Generation
+             * Format: uuid
+             */
+            generation: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+        };
+        /** DailyState */
+        DailyState: {
+            /** Generation */
+            generation?: string | null;
+            /** Guid */
+            guid?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Expires */
+            expires?: string | null;
+            /** Received */
+            received?: string | null;
+            /**
+             * Revoked
+             * @default false
+             */
+            revoked: boolean;
+            /** Pending */
+            pending?: string | null;
+            /** Code */
+            code?: string | null;
         };
         /** DailySummary */
         DailySummary: {
@@ -1724,6 +1958,34 @@ export interface components {
             current: components["schemas"]["Bill"];
             /** History */
             history: components["schemas"]["Review"][];
+        };
+        /** DeviceRequest */
+        DeviceRequest: {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /**
+             * Company
+             * @enum {string}
+             */
+            company: "fixture-a" | "fixture-b";
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "pair" | "contact";
+        };
+        /** DeviceResult */
+        DeviceResult: {
+            /** Credential */
+            credential?: string | null;
         };
         /** DirectoryEntry */
         DirectoryEntry: {
@@ -2198,6 +2460,19 @@ export interface components {
             /** Expires */
             expires: string | null;
         };
+        /** Pause */
+        Pause: {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /**
+             * Generation
+             * Format: uuid
+             */
+            generation: string;
+        };
         /** Period */
         Period: {
             /**
@@ -2329,6 +2604,10 @@ export interface components {
             file_total: string;
             /** Tracked Total */
             tracked_total: string;
+            /** Source */
+            source?: string | null;
+            /** Cancelled */
+            cancelled?: string[] | null;
         };
         /** Problem */
         Problem: {
@@ -2472,6 +2751,27 @@ export interface components {
             version: number;
             /** Until At */
             until_at: string | null;
+        };
+        /** ReadSnapshot */
+        ReadSnapshot: {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /** Device */
+            device: number;
+            revision: components["schemas"]["Revision"];
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Schedule
+             * @default false
+             */
+            schedule: boolean;
         };
         /** Registration */
         Registration: {
@@ -2634,6 +2934,8 @@ export interface components {
             /** @default {} */
             corrections: components["schemas"]["Corrections"];
         };
+        /** @enum {integer} */
+        Revision: 1 | 2 | 3 | 4 | 5;
         /** Scan */
         Scan: {
             /**
@@ -2659,6 +2961,44 @@ export interface components {
             scan_id: string;
             original: components["schemas"]["Scan"];
             corrections: components["schemas"]["Corrections"];
+        };
+        /** @enum {string} */
+        Source: "fixture-a" | "fixture-b";
+        /** SourceBill */
+        SourceBill: {
+            /** Ledger */
+            ledger: string;
+            /** Voucher */
+            voucher: string;
+            /** Reference */
+            reference: string;
+            /** Fy */
+            fy: number;
+            /** Alteration */
+            alteration: number;
+            /** Issued */
+            issued: string;
+            /** Due */
+            due: string;
+            /** Original */
+            original: string;
+            /** Outstanding */
+            outstanding: string;
+            /**
+             * Currency
+             * @default INR
+             */
+            currency: string;
+            /**
+             * Mode
+             * @default bill
+             */
+            mode: string;
+            /**
+             * Cancelled
+             * @default false
+             */
+            cancelled: boolean;
         };
         /** Span */
         Span: {
@@ -2730,6 +3070,124 @@ export interface components {
              * Format: uuid
              */
             business: string;
+        };
+        /** TallyCommand */
+        TallyCommand: {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /**
+             * Company
+             * @enum {string}
+             */
+            company: "fixture-a" | "fixture-b";
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "issue" | "revoke";
+            /** Version */
+            version: number;
+        };
+        /** TallyConflict */
+        TallyConflict: {
+            /** Buyer */
+            buyer: string;
+            /** Bill */
+            bill: string;
+            /** Reason */
+            reason: string;
+        };
+        /** TallyPreview */
+        TallyPreview: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Company */
+            company: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Version */
+            version: number;
+            /** Preview Hash */
+            preview_hash: string;
+            /** Rows */
+            rows: components["schemas"]["Line"][];
+            /** File Total */
+            file_total: string;
+            /** Tracked Total */
+            tracked_total: string;
+            source: components["schemas"]["Source"];
+            /** Cancelled */
+            cancelled: string[];
+            /** Device */
+            device: number;
+            revision: components["schemas"]["Revision"];
+            /**
+             * Observed
+             * Format: date-time
+             */
+            observed: string;
+            /** Source Hash */
+            source_hash: string;
+            /** Pages */
+            pages: number;
+            /** References */
+            references: components["schemas"]["SourceBill"][];
+            /** Conflicts */
+            conflicts: components["schemas"]["TallyConflict"][];
+            /** Csv Overlap */
+            csv_overlap: string[];
+        };
+        /** TallyStatus */
+        TallyStatus: {
+            /** Company */
+            company?: ("fixture-a" | "fixture-b") | null;
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+            /**
+             * Health
+             * @default unpaired
+             * @enum {string}
+             */
+            health: "unpaired" | "pending" | "expired" | "online" | "offline" | "changed" | "revoked";
+            /** Expires */
+            expires?: string | null;
+            /** Contact */
+            contact?: string | null;
+            /** Snapshot */
+            snapshot?: string | null;
+            checkpoint?: components["schemas"]["Revision"] | null;
+            /** Last Confirmed */
+            last_confirmed?: string | null;
+            /** Code */
+            code?: string | null;
+            /** Refresh Id */
+            refresh_id?: string | null;
+            /** Next Refresh */
+            next_refresh?: string | null;
+            /**
+             * Retrying
+             * @default false
+             */
+            retrying: boolean;
+            /** Refresh Notice */
+            refresh_notice?: string | null;
         };
         /** Task */
         Task: {
@@ -3335,6 +3793,125 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_api_v1_daily_get: {
+        parameters: {
+            query: {
+                business: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_api_v1_daily_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyControl"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    receive_api_v1_daily_device_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+        };
+    };
+    preview_api_v1_daily_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyReview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preview"];
                 };
             };
             /** @description Validation Error */
@@ -4049,6 +4626,202 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data"];
+                };
+            };
+        };
+    };
+    read_api_v1_tally_get: {
+        parameters: {
+            query: {
+                business: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TallyStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_api_v1_tally_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TallyCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TallyStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    device_api_v1_tally_device_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_api_v1_tally_pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Pause"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_v1_tally_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadSnapshot"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TallyPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_api_v1_tally_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmSnapshot"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

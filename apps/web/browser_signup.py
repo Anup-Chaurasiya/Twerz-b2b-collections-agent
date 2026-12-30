@@ -15,6 +15,16 @@ from sqlalchemy import text
 from twerz.api import create_app
 
 
+def check_links(page):
+    assert not page.locator('a[href="/status"]').count()
+    for name, path in [("Terms of Service", "terms"), ("Privacy Policy", "privacy")]:
+        link = page.get_by_role("link", name=name, exact=True)
+        assert link.is_visible()
+        assert link.get_attribute("href") == f"https://twerz.com/{path}/"
+        assert link.get_attribute("target") == "_blank"
+        assert "noreferrer" in link.get_attribute("rel")
+
+
 def check_welcome(browser, origin):
     """Exercise the managed view without contacting any identity provider."""
     page = browser.new_page()
@@ -43,6 +53,7 @@ def check_welcome(browser, origin):
             page.goto(f"{origin}/{path}")
             page.get_by_label("Work email").wait_for()
             page.evaluate("document.fonts.ready")
+            check_links(page)
             assert page.title() == "Twerz"
             assert page.locator(".brand").inner_text() == "Twerz"
             page.locator(".brand img").evaluate("img => img.decode()")
@@ -72,15 +83,10 @@ def check_welcome(browser, origin):
         page.get_by_role("alert").wait_for()
         assert page.evaluate("document.body.scrollWidth <= innerWidth")
     page.unroute("**/api/v1/email/start")
-    for name, title in [
-        ("Help", "Sign-in help"),
-        ("Privacy", "Sign-in privacy"),
-        ("Terms", "Trial terms"),
-    ]:
-        page.get_by_role("button", name=name, exact=True).click()
-        page.get_by_role("dialog", name=title).wait_for()
-        page.keyboard.press("Escape")
-        page.get_by_role("dialog").wait_for(state="hidden")
+    page.get_by_role("button", name="Help", exact=True).click()
+    page.get_by_role("dialog", name="Sign-in help").wait_for()
+    page.keyboard.press("Escape")
+    page.get_by_role("dialog").wait_for(state="hidden")
     assert not page.get_by_role("link", name="Join with an invitation").count()
     page.goto(origin + "/join")
     page.get_by_text("Join your team").wait_for()
@@ -137,11 +143,43 @@ def test_signup(admin, monkeypatch):  # noqa: F811
             p.get_by_text("Create workspace").click()
             p.get_by_text("No invoices yet", exact=True).wait_for()
             p.get_by_text("Free trial ends", exact=False).wait_for()
+            assert not p.locator('a[href="/status"]').count()
             p.get_by_text("Skip for now").click()
             p.reload()
             p.get_by_text("Resume setup").click()
             p.get_by_text("Import your first invoice file").wait_for()
             assert not p.get_by_text("View sample").count()
+            for directory in ("buyers", "invoices"):
+                p.goto(origin + "/" + directory)
+                p.get_by_role("heading", name=f"No {directory} yet").wait_for()
+                p.get_by_role("link", name="Import invoices", exact=True).click()
+                p.get_by_role("heading", name="Import history").wait_for()
+            p.goto(origin + "/today")
+            p.get_by_role("link", name="Renewal and support").click()
+            p.get_by_text("Create invitation").wait_for()
+            assert p.locator("#requests").evaluate(
+                "el => el === document.activeElement && el.getBoundingClientRect().top < 150"
+            )
+            check_links(p)
+            for width in (320, 375, 768, 1060, 1440):
+                p.set_viewport_size({"width": width, "height": 812})
+                p.evaluate("document.fonts.ready")
+                assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                assert p.locator("#requests").evaluate("""panel => {
+                    const box = node => node.getBoundingClientRect()
+                    const form = panel.querySelector('form')
+                    return box(form).top >= box(panel.querySelector('h2')).bottom &&
+                        box(panel.querySelector('h3')).top >= box(form).bottom &&
+                        [...form.querySelectorAll('select, textarea')].every(field =>
+                            box(field).width >= panel.clientWidth * .95 &&
+                            field.clientWidth >= field.scrollWidth)
+                }"""), width
+                if output := environ.get("TWERZ_ADMIN_SHOTS"):
+                    p.evaluate("window.scrollTo(0,0)")
+                    p.screenshot(
+                        path=Path(output) / f"account-{width}.png", full_page=True
+                    )
+            p.set_viewport_size({"width": 375, "height": 812})
             p.goto(origin + "/signup")
             p.get_by_label("Business name").fill("synthetic  business")
             p.get_by_text("Review details").click()
@@ -208,7 +246,8 @@ def test_signup(admin, monkeypatch):  # noqa: F811
             renewal.get_by_text("Review renewal").click()
             renewal.get_by_text("Approve and renew").click()
             staff.get_by_text("Renewal · approved").wait_for()
-            p.reload()
+            p.get_by_text("Refresh requests").click()
+            p.get_by_text("Create invitation").wait_for()
             p.get_by_text("Activated for one month").wait_for()
             p.get_by_text("Renewal under review").wait_for()
             staff.get_by_role("button", name="Businesses", exact=True).click()

@@ -8,8 +8,6 @@ main { max-width: 40rem; margin: 9vh auto; padding: 0 6vw; }
 header { font-weight: 700; letter-spacing: -.03em; font-size: 1.2rem; }
 small, footer { font: .875rem system-ui; color: #526561; letter-spacing: normal; }
 small { margin-left: .5rem; }
-section, dl div { display: flex; align-items: center; justify-content: space-between; }
-section { margin: 4rem 0 1.5rem; }
 h1 { font-size: clamp(1.4rem, 5vw, 2.4rem); letter-spacing: -.04em; margin: 0; }
 button {
   font: inherit;

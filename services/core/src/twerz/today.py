@@ -166,7 +166,8 @@ def token(buyer: UUID, day: date, revision: int, seq: int | None) -> str:
 # The latest source check can be newer than the trusted opening.
 BILLS = """
  select distinct on (r.invoice) r.invoice,a.at as checked,
- (r.status in ('difference','missing') and d.action is null) as conflict,
+ ((r.status in ('difference','missing') and d.action is null)
+   or r.invoice in (select tally_holds(:bid))) as conflict,
  max(b.as_of) filter (where r.status in ('new','unchanged') or d.action='correct')
  over (partition by r.invoice) as as_of
  from source_rows r join import_batches b on (b.bid,b.id)=(r.bid,r.batch)
@@ -177,7 +178,8 @@ BILLS = """
 
 
 POSITIONS = """
-select invoice::text,buyer::text,name,company,bill,due,checked,as_of,conflict,
+select invoice::text,buyer::text,name,company,bill,due,checked,as_of,
+ (conflict or invoice in (select tally_holds(:bid))) as conflict,
  (principal-paid)::text,promise_due,greatest(promised-paid,0)::text,valid
 from today_positions where bid=:bid order by invoice
 """

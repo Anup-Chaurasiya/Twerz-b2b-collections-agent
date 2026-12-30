@@ -8,7 +8,7 @@ This is a hypothesis for owner-run Indian component suppliers, drawn from [our s
 
 ## Direct collections products
 
-| Product and evidence | What the reference shows | Decision for VasooliGuard |
+| Product and evidence | What the reference shows | Decision for Twerz |
 | --- | --- | --- |
 | [CredFlow debtor summary](https://credflow.freshdesk.com/support/solutions/articles/82000552119-debtor-s-detailed-summary) and [dashboard](https://credflow.freshdesk.com/support/solutions/articles/82000552099-dashboard-overview) · Indian SME comparison | The published desktop screenshot puts a search box and filters above a wide ledger. Due, overdue, last payment and planned follow-up share a row. The guide dates to 2021. | Preserve a fast buyer lookup for accounts. On mobile surface name, outstanding, reason and one action. Open the rest on selection. Avoid squeezing a dozen columns onto a phone. |
 | [Growfin tracking](https://www.growfin.ai/features/tracking) · team workflow | The vendor describes prioritised work, commitments and disputes tracked against invoices, with actions from a list. | Keep server ordering on Today. Show the assigned person and the reason. Separate the complete list from the first three decisions. No client risk score or bulk reminders. |

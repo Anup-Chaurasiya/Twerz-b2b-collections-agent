@@ -2,6 +2,7 @@
 
 from base64 import b64decode
 from datetime import UTC, datetime
+from os import environ
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
@@ -21,10 +22,11 @@ from twerz.config import WorkerSettings
 from twerz.results import build_one
 
 WEB = Path(__file__).resolve().parent
-SHOTS = WEB.parents[1] / "docs/redesign/ui12"
+SHOTS = Path(environ.get("TWERZ_REVIEW_SHOTS", WEB.parents[1] / "docs/redesign/ui12"))
 
 
 def test_review(admin, monkeypatch, tmp_path):  # noqa: F811
+    SHOTS.mkdir(parents=True, exist_ok=True)
     origin = "http://localhost:18766"
     monkeypatch.setenv("TWERZ_ORIGIN", origin)
     day = 15
@@ -276,11 +278,19 @@ def stress(page, origin):
     page.route(
         "**/api/v1/session",
         lambda route: route.fulfill(
-            json={"choices": [], "csrf": "", "selected": None, "local": True}
+            json={
+                "choices": [],
+                "csrf": "",
+                "selected": None,
+                "local": False,
+                "email_enabled": True,
+                "signup": True,
+            }
         ),
     )
     page.goto(origin + "/today")
     page.get_by_role("heading", name="Welcome back").wait_for()
+    page.get_by_label("Work email").wait_for()
     assert not page.locator("article").count()
 
 

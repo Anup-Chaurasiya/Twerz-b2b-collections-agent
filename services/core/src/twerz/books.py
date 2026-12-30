@@ -103,6 +103,8 @@ class Preview(BaseModel):
     rows: list[Line]
     file_total: str
     tracked_total: str
+    source: str | None = None
+    cancelled: list[UUID] | None = None
 
 
 class Invalid(BaseModel):

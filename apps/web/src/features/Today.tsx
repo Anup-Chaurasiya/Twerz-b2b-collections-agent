@@ -1,4 +1,6 @@
+/// <reference types="vite/client" />
 import { ArrowRight, CalendarDays, History, Languages, Search, X } from 'lucide-react'
+import { CaseReview } from './CaseReview'
 import { Amount, Day, LoadingState } from './Frame'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -101,7 +103,8 @@ function Row({ item, data, business, csrf, reload, hindi, detail }: RowProps) {
         <span className="initials" aria-hidden="true">{item.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('')}</span>
         <div><h2>{item.name}</h2>
           <small>{item.company} · {bill.bill}{bills.length > 1 && ` +${bills.length - 1}`}</small>
-          <small>{member(item.assignee)}</small>
+          <small>{import.meta.env.MODE === 'case-fixture' && !item.assignee && business.role !== 'viewer'
+            ? tr('Owner', 'मालिक') : member(item.assignee)}</small>
         </div>
       </div>
       <div className="reason" data-action={task.action}><span>{label}</span>
@@ -118,6 +121,8 @@ function Row({ item, data, business, csrf, reload, hindi, detail }: RowProps) {
       <small className="source">CSV · {date(bill.as_of)} <span>{tr('Checked', 'जाँच')} {checked(bill.checked)}</span></small>
       {!detail && <Link aria-label={history + ' · ' + item.name} state={{ fromToday: true }} to={'/buyers/' + item.id}><History size={15} />{history}</Link>}
     </div>
+    {import.meta.env.MODE === 'case-fixture' && business.role !== 'viewer' &&
+      <CaseReview item={item} data={data} csrf={csrf} hindi={hindi} />}
     {business.role !== 'viewer' && <details>
       <summary lang={hindi ? 'hi' : 'en'}>{tr('Manage task', 'काम प्रबंधित करें')}</summary>
       <fieldset lang="en" disabled={busy || changed}>
