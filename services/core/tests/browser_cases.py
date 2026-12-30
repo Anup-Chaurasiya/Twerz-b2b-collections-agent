@@ -9,11 +9,15 @@ from uuid import uuid4
 import pytest
 import uvicorn
 from case_fixture import fixture_app, install
+from conftest import disposable_db
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from test_access import client, first, join
 from test_imports import commit, upload
+
+# A second owner workspace changes the sign-in flow to a workspace picker.
+isolated_db = pytest.fixture()(disposable_db)
 
 
 def test_case_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:

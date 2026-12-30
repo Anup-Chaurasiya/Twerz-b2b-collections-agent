@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 import uvicorn
+from conftest import disposable_db
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
@@ -18,6 +19,9 @@ from test_bank import BANK
 from test_imports import CSV
 
 from twerz.api import create_app
+
+# A second owner workspace changes the sign-in flow to a workspace picker.
+isolated_db = pytest.fixture()(disposable_db)
 
 
 def test_operator_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:

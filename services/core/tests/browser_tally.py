@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 import uvicorn
+from conftest import disposable_db
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
@@ -15,6 +16,9 @@ from sqlalchemy import Engine, text
 from test_access import client, first, join
 
 from twerz.api import create_app
+
+# A second owner workspace changes the sign-in flow to a workspace picker.
+isolated_db = pytest.fixture()(disposable_db)
 
 
 def test_tally_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,7 +65,7 @@ def test_tally_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
         with playwright.sync_playwright() as pw:
             browser = pw.chromium.launch(channel="chrome", headless=True)
             page = browser.new_page(viewport={"width": 360, "height": 800})
-            page.set_default_timeout(15000)
+            page.set_default_timeout(6000)
             page.goto(origin + "/?local=1")
             page.get_by_text("Continue", exact=True).click()
             page.get_by_text("No invoices yet", exact=True).wait_for()

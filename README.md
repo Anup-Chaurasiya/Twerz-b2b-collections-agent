@@ -27,7 +27,7 @@ uv run --directory services/core --locked python -m twerz.worker
 npm.cmd --prefix apps/web run dev
 ```
 
-Open [localhost](http://localhost:5173/), select `owner@example.test` and click **Continue**. For first use, paste the code, check **I’m setting up a new business**, enter a synthetic name and language, then accept. If sign-in is still disabled, restart the API with the flag set and refresh the page. See [local access](docs/ACCESS.md) for logout and disabling test accounts.
+Open [local sample sign-in](http://localhost:5173/?local=1), select `owner@example.test` and click **Continue**. For first use, paste the code, check **I’m setting up a new business**, enter a synthetic name and language, then accept. The plain root URL hides sample accounts. If sign-in is still disabled, restart the API with the flag set and reopen the sample link. See [local access](docs/ACCESS.md) for logout and disabling test accounts.
 
 ## Linux
 
