@@ -50,6 +50,7 @@ node_modules/
 .next/
 *.tsbuildinfo
 dist/
+/apps/web/dist-cases/
 build/
 coverage/
 playwright-report/

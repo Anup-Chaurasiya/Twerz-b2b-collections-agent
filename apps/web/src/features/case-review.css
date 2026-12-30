@@ -1,0 +1,51 @@
+.access.today .case-review {
+  border-top: 1px solid #dce6e2;
+  padding: .85rem 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.access.today .case-review fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  background: transparent;
+}
+.access.today .case-review form {
+  display: flex;
+  align-items: end;
+  gap: .65rem;
+  flex-wrap: wrap;
+  margin: .7rem 0;
+}
+.access.today .case-review label {
+  display: grid;
+  min-width: 0;
+  gap: .3rem;
+  font-size: .9rem;
+}
+.access.today .case-review select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .5rem;
+  border: 1px solid #91a7a0;
+  border-radius: .4rem;
+  background: white;
+  color: #173e37;
+  font: inherit;
+}
+.access.today .case-review button {
+  min-height: 44px;
+  background: white;
+  color: #165447;
+  border: 1px solid #165447;
+  border-radius: .4rem;
+  padding: .55rem .9rem;
+  width: auto;
+}
+.access.today .case-review button:hover { background: #e7efec; }
+.case-review .case-record + .case-record { margin-top: 1rem; }
+@media (max-width: 540px) {
+  .access.today .case-review form > * { flex: 1 1 100%; }
+}
