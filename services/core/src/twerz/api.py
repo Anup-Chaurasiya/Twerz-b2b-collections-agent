@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from twerz import (
     bank,
+    daily,
     issues,
     mail,
     objects,
@@ -17,6 +18,8 @@ from twerz import (
     proof,
     results,
     review,
+    tally,
+    tally_imports,
     workspace_requests,
 )
 from twerz.access import routes
@@ -41,7 +44,11 @@ def create_app(
     settings = Settings()
     engine = database(settings)
 
-    app = FastAPI(title="Twerz")
+    refresh = tally_imports.Refresh(engine, clock)
+    app = FastAPI(
+        title="Twerz", lifespan=refresh.lifespan if settings.local_identity else None
+    )
+    app.state.refresh = refresh
     objects.validate(settings.env)
     objects.configure_flags(settings.env)
     app.state.deployed = settings.env in ("staging", "production")
@@ -63,7 +70,7 @@ def create_app(
                 if settings.env in ("production", "staging"):
                     if connection.scalars(
                         text("select version_num from alembic_version")
-                    ).all() == ["0023"]:
+                    ).all() == ["0027"]:
                         return Health(status="ready")
                 elif connection.scalar(text("SELECT 1")) == 1:
                     return Health(status="ready")
@@ -73,12 +80,15 @@ def create_app(
         return Health(status="unavailable")
 
     routes(app, engine, settings)
+    daily.routes(app, engine, clock)
     platform_access.routes(app, engine)
     workspace_requests.routes(app, engine)
     import_routes(app, engine, clock)
     review.routes(app, engine, clock)
     if settings.env in ("local", "test"):
         mail.routes(app, engine, clock)
+        tally.routes(app, engine, clock)
+        tally_imports.routes(app, engine, clock)
     collection_routes(app, engine, clock)
     bank.routes(app, engine, clock)
     results.routes(app, engine, clock)
