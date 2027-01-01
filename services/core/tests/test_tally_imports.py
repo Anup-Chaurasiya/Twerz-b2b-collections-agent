@@ -64,7 +64,10 @@ def approve(owner: TestClient, bid: str, p: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def test_snapshot(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+# A populated newer module would stop the downgrade before the Tally guard.
+def test_snapshot(
+    empty_worker_db: None, admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from alembic import command
     from alembic.config import Config
     from sqlalchemy.exc import DBAPIError
