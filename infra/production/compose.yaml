@@ -3,7 +3,7 @@ x-common: &common
   image: ${CORE_IMAGE:?immutable core image required}
   read_only: true
   user: "65532:65532"
-  tmpfs: [/tmp:size=256m,mode=1777]
+  tmpfs: ["/tmp:size=256m,mode=1777"]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   volumes:
@@ -67,12 +67,22 @@ services:
       timeout: 5s
   scanner:
     image: ${SCAN_IMAGE:?immutable scanner image required}
+    user: clamav
+    entrypoint: ["/usr/sbin/clamd", "--foreground", "--config-file=/etc/clamav/clamd.conf"]
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     network_mode: service:api
     restart: unless-stopped
     volumes:
       - "${CONFIG_DIR:?}/definitions:/var/lib/clamav:ro"
-    environment:
-      CLAMAV_NO_FRESHCLAMD: "true"
+      - "./clamd.conf:/etc/clamav/clamd.conf:ro"
+    healthcheck:
+      test: ["CMD", "clamdscan", "--ping", "1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
   worker:
     <<: *common
     restart: unless-stopped

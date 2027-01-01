@@ -1,5 +1,17 @@
 # Twerz production on one host
 
+## AWS single-origin installation
+
+The January 2027 deployment uses the AMD64 candidate and a single outbound Cloudflare Tunnel. Cloudflare Access is disabled. The Pages split described below is an alternative topology. Do not point both at the same name.
+
+Install the matching digest-verified web artifact in /var/www/twerz, omitting Pages metadata, _worker.js and source maps. Nginx serves the SPA on 127.0.0.1:18080 and proxies /api/ to 127.0.0.1:18000 with a fixed app.twerz.com Host and HTTPS scheme. Use nginx.conf from this directory as the site configuration. Test with nginx -t. Keep the tunnel route limited to app.twerz.com with a final 404 rule. The only EC2 inbound rule is SSH from the operator IPv4 /32.
+
+Enable Docker, Nginx, clamav-freshclam and twerz-tunnel at boot. The tunnel service reads a root-only token file and uses loopback metrics on port 20241. Mount the host FreshClam database through /etc/twerz/definitions. Use the official ClamAV stable_base image pinned by digest. Run clamd directly with the supplied clamd.conf so the entrypoint cannot change ownership of read-only definitions. Verify both clean and EICAR responses from the API network after upgrades. A stale database blocks scanner startup.
+
+For rollback, stop twerz-tunnel first. Pause the worker and preserve Neon and R2. Restore the previously verified web artifact, compatible image digest and matching Compose and scanner configuration together. Recheck readiness, worker health, storage and OAuth before reopening. If no compatible prior release exists, keep ingress closed and correct forward. Never repeat first installation on revision 0033.
+
+## Split Pages installation
+
 Use this directory for the split Pages and container deployment. The existing all-in-one rehearsal remains separate. No hosted staging environment is required. Use the migration revision in the approved image. The current API and verify.sql expect 0033.
 
 ## Before first traffic
