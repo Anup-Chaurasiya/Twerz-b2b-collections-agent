@@ -164,7 +164,8 @@ def session(c: Connection, r: Request, write: bool = True) -> Profile:
             write
             and row.selected in terms
             and terms[row.selected].status in ("expired", "pending")
-            and getattr(r.scope.get("route"), "path", "") != "/api/v1/results/exports/{package}/ticket"
+            and getattr(r.scope.get("route"), "path", "")
+            != "/api/v1/results/exports/{package}/ticket"
             and r.url.path
             not in (
                 "/api/v1/billing",
