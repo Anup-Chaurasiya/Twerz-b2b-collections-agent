@@ -14,11 +14,11 @@ const report = {
   file_total: '7000000', tracked_total: '8000000',
 }
 
-function show(role = 'operator', path = '/imports', enabled = true) {
+function show(role = 'operator', path = '/imports', enabled = true, daily = false) {
   render(<QueryClientProvider client={new QueryClient()}>
     <MemoryRouter initialEntries={[path]}>
       <Routes><Route path="/imports/:batch?" element={
-        <Books business={{ review_enabled: true, results_enabled: enabled, access_status: 'existing', simulated_mail: true, bid: 'test', role, name: 'Test books' }} csrf="test" />
+        <Books business={{ daily_xml: daily, review_enabled: true, results_enabled: enabled, access_status: 'existing', simulated_mail: true, bid: 'test', role, name: 'Test books' }} csrf="test" />
       } /></Routes>
     </MemoryRouter>
   </QueryClientProvider>)
@@ -161,4 +161,30 @@ it('keeps the opening total visible when filtering repeated and missing rows', a
   expect(screen.getByText(/No payment is recorded/)).toBeTruthy()
   expect(screen.getByText('₹3,50,000')).toBeTruthy()
   expect(screen.getByText('₹3,20,000')).toBeTruthy()
+})
+
+it('requires an owner to check CSV matches before confirming a daily scan', async () => {
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('daily?')) return Response.json({ generation: 'device', guid: 'company-1',
+      company: 'Demo', today: report.as_of, pending: report.as_of, offline: true })
+    if (url.endsWith('daily/preview')) return Response.json({ ...report, source: 'daily-xml-v1', csv_matches: ['bill'] })
+    return Response.json([])
+  })
+  show('owner', '/imports', true, true)
+  fireEvent.click(screen.getByText('TallyPrime daily sync'))
+  await screen.findByText(/Device offline/)
+  fireEvent.click(await screen.findByText(/Review invoices for/))
+  const confirm = await screen.findByText('Confirm import') as HTMLButtonElement
+  expect(confirm.disabled).toBe(true)
+  fireEvent.click(screen.getByLabelText(/I checked the company/))
+  expect(confirm.disabled).toBe(false)
+})
+
+it('keeps CSV available if daily status fails', async () => {
+  vi.stubGlobal('fetch', async (url: string) => url.includes('daily?') ? new Response('', { status: 503 }) : Response.json([]))
+  show('owner', '/imports', true, true)
+  fireEvent.click(screen.getByText('TallyPrime daily sync'))
+  await screen.findByText('Could not load device status.')
+  expect(screen.queryByText('Revoke daily sync')).toBeNull()
+  expect(screen.getByLabelText('Outstanding invoices')).toBeTruthy()
 })

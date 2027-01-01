@@ -1,7 +1,9 @@
 """Read-only TallyPrime device intake. Owner review uses the normal books transaction."""
 
+import hashlib
 import re
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
@@ -42,12 +44,36 @@ class Pair(Device):
     replacement: str = Field(pattern="^[0-9a-f]{64}$")
 
 
+class Pulse(Device):
+    pulse: Literal[True]
+    problem: Literal["offline", "invalid", "company", "unsupported"] | None = None
+
+
+class Rescan(Strict):
+    business: UUID
+    generation: UUID
+    request_id: UUID
+
+
 class Report(Device):
+    scan: UUID | None = None
+    observed: datetime | None = None
+    books_from: date | None = None
+    cancellations: dict[str, int] = Field(default_factory=dict, max_length=1000)
     day: date
     watermark: int = Field(ge=1, lt=2**63)
-    bills: list[SourceBill] = Field(min_length=1, max_length=1000)
+    bills: list[SourceBill] = Field(max_length=1000)
 
     def validate_rows(self, company: str) -> list[tuple[int, Bill]]:
+        if (
+            (not self.bills and not self.cancellations)
+            or (self.observed and business_day(self.observed) != self.day)
+            or any(
+                not re.fullmatch(GUID, k) or not 1 <= v <= self.watermark
+                for k, v in self.cancellations.items()
+            )
+        ):
+            raise ValueError("Invalid observation")
         incoming = []
         keys = set()
         vouchers = set()
@@ -59,6 +85,8 @@ class Report(Device):
                 or not re.fullmatch(GUID, x.voucher)
                 or x.alteration > self.watermark
                 or x.cancelled
+                or x.voucher in self.cancellations
+                or (self.books_from and bill.issued < self.books_from)
             ):
                 raise ValueError("Invalid bill identity")
             keys.add(bill.key)
@@ -68,6 +96,16 @@ class Report(Device):
 
 
 class DailyState(BaseModel):
+    contact: datetime | None = None
+    trusted: date | None = None
+    problem: str | None = None
+    rescan: UUID | None = None
+    today: date
+    offline: bool = False
+    mapped: bool = False
+    observed: datetime | None = None
+    last_review: UUID | None = None
+    drift: bool = False
     generation: UUID | None = None
     guid: str | None = None
     company: str | None = None
@@ -93,18 +131,30 @@ def scope(c: Connection, r: Request, bid: UUID, write: bool = True) -> None:
         raise HTTPException(403, "Owner access required")
 
 
-def state(c: Connection, bid: UUID) -> DailyState:
+def state(c: Connection, bid: UUID, now: datetime) -> DailyState:
     row = (
         c.execute(
-            text("""select generation,guid,company,expires,received,revoked,
-        (select day from daily_reports r where r.bid=d.bid and r.generation=d.generation and reviewed is null and day=(select max(day) from daily_reports where bid=d.bid)) pending
-        from daily_devices d where bid=:bid"""),
-            {"bid": bid},
+            text("""
+    select d.generation,d.guid,company,expires,received,revoked,contact,rescan,problem,
+      r.seq is not null mapped, coalesce(contact<:now - interval '15 minutes',true) as offline,
+      case when r.generation=d.generation and r.reviewed is null then r.day end pending,r.observed,
+      history.trusted,history.last_review,coalesce(history.drift,false) drift
+    from daily_devices d
+    left join lateral (select * from daily_reports where bid=d.bid order by day desc,seq desc limit 1) r on true
+    left join lateral (
+        select max(day) filter(where not flagged) over () trusted,reviewed last_review,flagged drift from (
+          select day,seq,reviewed,exists(select from source_rows where bid=d.bid and batch=reviewed
+            and status in ('missing','difference')) flagged
+          from daily_reports where bid=d.bid and reviewed is not null
+        ) h order by day desc,seq desc limit 1
+    ) history on true where d.bid=:bid
+    """),
+            {"bid": bid, "now": now},
         )
         .mappings()
         .first()
     )
-    return DailyState.model_validate(row) if row else DailyState()
+    return DailyState(today=business_day(now), **dict(row or {}))
 
 
 def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
@@ -112,7 +162,7 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
     def status(r: Request, business: UUID) -> DailyState:
         with engine.begin() as c:
             scope(c, r, business, False)
-            return state(c, business)
+            return state(c, business, clock())
 
     @app.post(URL)
     def change(r: Request, cmd: DailyControl) -> DailyState:
@@ -123,7 +173,7 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
             code = None if cmd.revoke else token()
             if not c.scalar(
                 text(
-                    "select daily_control(:business,:expected,:request_id,:guid,:company,:proof,:now)"
+                    "select daily_configure(:business,:expected,:request_id,:guid,:company,:proof,:now)"
                 ),
                 {
                     **cmd.model_dump(),
@@ -132,50 +182,81 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
                 },
             ):
                 raise HTTPException(409, "Refresh device status")
-            view = state(c, cmd.business)
+            view = state(c, cmd.business, clock())
             view.code = code
             return view
 
+    @app.post(URL + "/rescan")
+    def rescan(r: Request, cmd: Rescan) -> DailyState:
+        with engine.begin() as c:
+            scope(c, r, cmd.business)
+            if not c.scalar(
+                text("select daily_rescan(:business,:generation,:request_id,:now)"),
+                {**cmd.model_dump(), "now": clock()},
+            ):
+                raise HTTPException(409, "Refresh device status")
+            return state(c, cmd.business, clock())
+
     @app.post(URL + "/device")
-    async def receive(r: Request) -> dict[str, bool]:
+    async def receive(r: Request) -> dict[str, bool | str | None]:
         match = re.fullmatch(
             r"Bearer ([A-Za-z0-9_-]{43})", r.headers.get("authorization", "")
         )
         if not match or "cookie" in r.headers or "origin" in r.headers:
             raise HTTPException(403, "Device unavailable")
-        # Never reflect a validation error containing the device's payload.
         try:
-            raw = await r.body()
-            if len(raw) > 1048576:
+            raw = bytearray()
+            async for part in r.stream():
+                if len(raw) + len(part) > 1048576:
+                    raise ValueError
+                raw.extend(part)
+            if len(raw) != int(r.headers["content-length"]):
                 raise ValueError
-            msg: Pair | Report
+            checksum = r.headers.get("x-snapshot-sha256")
+            if (
+                checksum is not None or r.app.state.deployed
+            ) and checksum != hashlib.sha256(raw).hexdigest():
+                raise ValueError
+            msg: Pair | Report | Pulse
             try:
-                msg = Pair.model_validate_json(raw, strict=True)
+                msg = Pulse.model_validate_json(raw, strict=True)
             except ValidationError:
-                msg = Report.model_validate_json(raw, strict=True)
-                msg.validate_rows("Source")
+                try:
+                    msg = Pair.model_validate_json(raw, strict=True)
+                except ValidationError:
+                    msg = Report.model_validate_json(raw, strict=True)
+                    if r.app.state.deployed and (
+                        not msg.observed
+                        or not msg.books_from
+                        or any(not re.fullmatch(GUID, b.ledger) for b in msg.bills)
+                    ):
+                        raise ValueError
+                    msg.validate_rows("Source")
         except (ValueError, OverflowError):
             raise HTTPException(422, "Invalid snapshot") from None
+        data = msg.model_dump_json()
         with engine.begin() as c:
-            ok = c.scalar(
-                text("""select daily_receive(:proof,:generation,:guid,:replacement,:day,:mark,
-                cast(:rows as jsonb)->'bills',:fp,:now)"""),
+            result = c.scalar(
+                text(
+                    "select daily_sync(:proof,:generation,:guid,cast(:data as jsonb),:fp,:now)"
+                ),
                 {
                     "proof": digest(match[1]),
                     "generation": msg.generation,
                     "guid": msg.guid,
-                    "replacement": msg.replacement if isinstance(msg, Pair) else None,
-                    "day": msg.day if isinstance(msg, Report) else None,
-                    "mark": msg.watermark if isinstance(msg, Report) else None,
-                    "rows": msg.model_dump_json(include={"bills"})
-                    if isinstance(msg, Report)
-                    else None,
-                    "fp": digest(msg.model_dump_json()),
+                    "data": data,
+                    "fp": digest(data),
                     "now": clock(),
                 },
             )
-            if not ok:
-                raise HTTPException(403, "Device or snapshot unavailable")
+        if result == "drift":
+            raise HTTPException(412, "Check source history")
+        if result == "refresh":
+            raise HTTPException(409, "Rescan required")
+        if not result:
+            raise HTTPException(403, "Device or snapshot unavailable")
+        if isinstance(msg, Pulse):
+            return {"scan": None if result == "idle" else str(result)}
         return {"accepted": True}
 
     @app.post(URL + "/preview")
@@ -183,22 +264,24 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
         bid = cmd.business
         with engine.begin() as c:
             scope(c, r, bid)
-            view = state(c, bid)
+            view = state(c, bid, clock())
             now = clock()
             if (
                 not view.company
                 or view.revoked
+                or view.rescan
+                or view.problem
                 or view.generation != cmd.generation
                 or view.pending != cmd.day
                 or business_day(now) != cmd.day
             ):
                 raise HTTPException(409, "Refresh the daily snapshot")
             row = c.execute(
-                text("""select payload,watermark,fingerprint from daily_reports
-                where bid=:business and generation=:generation and day=:day and reviewed is null"""),
+                text("""select payload,watermark,fingerprint,cancellations from daily_reports
+                where bid=:business and generation=:generation and day=:day and reviewed is null order by seq desc limit 1"""),
                 cmd.model_dump(),
             ).one()
-            fp = digest("daily/" + cmd.model_dump_json())
+            fp = digest("daily/" + cmd.model_dump_json() + row.fingerprint)
             prior = store.replay(c, bid, cmd.request_id, fp)
             if prior:
                 return store.load(c, bid, prior)
@@ -209,6 +292,7 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
                     "day": cmd.day,
                     "watermark": row.watermark,
                     "bills": row.payload,
+                    "cancellations": row.cancellations,
                 }
             )
             if c.scalar(
@@ -222,7 +306,37 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
                 report.validate_rows(view.company),
                 store.balances(c, bid, view.company, cmd.day),
             )
+            if not lines:
+                raise HTTPException(409, "No bills to reconcile")
+            csv_ids = set(
+                c.scalars(
+                    text("""select s.invoice from invoice_snapshots s join import_batches b
+                on (b.bid,b.id)=(s.bid,s.batch) where s.bid=:bid and b.company=:company
+                and b.layout not in ('daily-xml-v1','tally-v1') and s.version=1"""),
+                    {"bid": bid, "company": view.company},
+                )
+            )
+            cancelled = set()
+            if row.cancellations:
+                cancelled = {
+                    tuple(record)
+                    for record in c.execute(
+                        text("""
+                select distinct x->>'ledger', (x->>'fy')::int,x->>'reference'
+                from daily_reports r cross join lateral jsonb_array_elements(r.payload) x
+                where r.bid=:bid and x->>'voucher'=any(:ids)
+                """),
+                        {"bid": bid, "ids": list(row.cancellations)},
+                    )
+                }
             p = Preview(
+                source="daily-xml-v1",
+                cancelled=[
+                    line.invoice
+                    for line in lines
+                    if line.status == "missing" and line.facts.key in cancelled
+                ],
+                csv_matches=[line.invoice for line in lines if line.invoice in csv_ids],
                 id=uuid4(),
                 company=view.company,
                 as_of=cmd.day,

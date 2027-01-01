@@ -1,6 +1,6 @@
 # Direct Google sign-in and work email
 
-For revision 0023, Google authenticates the customer directly. Twerz owns second factors, sessions, memberships and trials. Keep secrets, codes, QR images and callback queries out of logs, screenshots, source control and chat.
+This build requires **0028**. Direct Google sign-in and optional work-email codes provide separate primary identities. Auth0 is limited to local proof of a legacy account. Twerz owns second factors, sessions, memberships and trials. Keep secrets, codes, QR images and callback queries out of logs, screenshots, source control and chat.
 
 ## 1. Configure Google Cloud
 
@@ -37,7 +37,7 @@ For a fresh test, choose a Gmail or Google Workspace address never used on this 
 For an existing account, complete a transfer before retiring the old deployment. A matching email alone never grants access. A prior account with no registration or session history may be undetectable by email, so inventory existing accounts privately before rollout.
 
 1. Prepare the new Google client first. Complete a fresh sign-in with the previous application and its existing second factor. Keep the session active and do not sign out. For a development API still running on 8001, complete this step before pressing Ctrl+C.
-2. After independently verifying the account, an authorized operator runs these commands in a private terminal from the repository root against revision 0023. Enter the exact former issuer including its trailing slash, previous provider user ID and verified address. Never guess an ID from an address. The single-use transfer code appears once and expires within ten minutes.
+2. After independently verifying the account, an authorized operator runs these commands in a private terminal from the repository root against the current 0028 database. Enter the exact former issuer including its trailing slash, previous provider user ID and verified address. Never guess an ID from an address. The single-use transfer code appears once and expires within ten minutes.
 
    ```powershell
    $env:TWERZ_DB_PORT = '55433'
@@ -97,7 +97,30 @@ Use the same browser for the code. A replacement invalidates the previous code. 
 
 For port 5174, restart the current API with `powershell.exe -NoProfile -File .\scripts\auth-dev.ps1 -Email` only after the transfer checks above. The launcher validates sender settings without sending mail. Check that the anonymous session returns `email_enabled: true` before testing delivery. A missing flag indicates an older API. A false flag means delivery is disabled. Restart without `-Email` to turn delivery off. Existing email users will then need email restored to return.
 
-**Forgot your password?** directs work-email users to a fresh code and Google users to Google recovery. There is no stored application password. Lost second factors require separate identity review. A fresh code cannot replace that factor.
+**Forgot your password?** directs work-email users to a fresh code and Google users to Google recovery. There is no stored application password. Lost second factors require separate identity review. A fresh code cannot replace that factor. Follow the [reviewed procedure](#lost-security-device).
+
+## Private operator access
+
+After separate approval, the database operator provisions two distinct logins on a restricted maintenance path. Use no ownership, inheritance, role memberships, superuser, database creation, role creation or RLS bypass. Grant database connection and schema usage only as needed, then grant each login its own function on the intended 0028 database.
+
+```sql
+GRANT EXECUTE ON FUNCTION invite_first_owner(text,text) TO twerz_inviter;
+GRANT EXECUTE ON FUNCTION approve_recovery(uuid,text,uuid) TO twerz_recovery;
+```
+
+Neither role needs table grants. Never grant these functions to application services. The migration creates the functions with public execution revoked. It provisions no operator accounts. Test both grants and denials in isolation. Use a private terminal with no recording, one role at a time, and a protected secret mount outside the checkout. Set `TWERZ_ENV`, matching `TWERZ_DB_NAME`, `TWERZ_DB_HOST=db` and that login's `TWERZ_OPERATOR_PASSWORD`. Hosted connections require the private route and database CA at `/run/tls/db-ca.pem`. Never pass service passwords, provider credentials, keys or the migration password to this terminal. Remove temporary access after the window.
+
+Run `python -m twerz.first_owner` for hosted invitation issuance. The program selects `twerz_inviter`. Local and test issuance still use the existing synthetic administrator setup. The invited owner opens `/join` with the verified address and enters the code privately. It expires in 24 hours. There is no automated invitation delivery. Issuance alone neither creates a workspace nor starts a trial.
+
+## Lost security device
+
+This procedure covers direct Google and work-email customers with an enrolled factor. It excludes legacy transfers and current or former platform staff. Losing primary access requires recovery with the original provider first. Never delete a factor, share a QR image or accept an email match as identity proof.
+
+1. Start with the approved support process. Verify identity and authority independently through the previously agreed business contact. Have a second reviewer confirm the exact existing user UUID and record the decision with a new review UUID in the restricted register. Stop on uncertainty, suspected takeover or missing records. The software cannot perform this human check.
+2. With the operator available, the customer signs in again with the original method and opens **Lost your security device?** on the second-factor screen. Match the reference in that verified conversation. It identifies one pending browser sign-in. Never ask for an OTP, password, session cookie or passkey.
+3. Using only the recovery login above, run `python -m twerz.factor_recovery`. Enter the verified user UUID, review UUID and current reference at the hidden prompts. Confirm the environment before typing `recover`. Approval revokes existing sessions. It grants no business access. A failed, repeated or expired attempt must be reviewed again.
+4. In the original tab choose **Check recovery approval**, then enroll and prove the new passkey or authenticator. Finish within five minutes of primary verification. Cancellation, expiry or a new primary sign-in discards the pending approval and preserves the enrolled method. A replacement commits with its audit event, outbox record and new session. Prior sessions stay revoked.
+5. Verify the selected business and current permissions, sign out and return with the replacement method. Confirm the previous session fails, record the result privately and close the review. A role or membership change must never be reversed to complete recovery.
 
 ## Connecting twerz.com to app.twerz.com
 
@@ -121,8 +144,8 @@ Test both links in a fresh browser on isolated staging with PUBLIC_SIGNUP=true a
 
 ## Deployment and rollback
 
-Pin TWERZ_ISSUER to https://accounts.google.com without a trailing slash. Configure TWERZ_ORIGIN, TWERZ_CLIENT_ID, TWERZ_CLIENT_SECRET and TWERZ_FACTOR_KEY separately for each environment. Use a dedicated HTTPS origin, client, callback and database per environment. Keep public signup closed until verified. Release Compose defaults to Google only. Migration remains disabled. Never log callback queries.
+Pin TWERZ_ISSUER to https://accounts.google.com without a trailing slash. Configure TWERZ_ORIGIN, TWERZ_CLIENT_ID, TWERZ_CLIENT_SECRET and TWERZ_FACTOR_KEY separately for each environment. Use a dedicated HTTPS origin, client, callback and database per environment. Keep public signup closed until verified. Release Compose defaults to Google only. Legacy account transfer remains disabled. Database migrations are required. Never log callback queries.
 
-Back up the database and protect the factor key separately before upgrades. Stop writers during release. Run Alembic upgrade head and current --check-heads against the intended database. Revision 0022 adds OTP challenges and 0023 adds transfer records and restricted functions. Fresh clusters also require the role setup in the root README.
+Back up the database and protect the factor key separately before upgrades. Stop writers during release. Run Alembic upgrade head and current --check-heads against the intended database. Revision 0022 adds OTP challenges and 0023 adds transfer records and restricted functions. Revision 0028 adds restricted first-owner issuance, factor recovery and its audit records. Verify 0028 before restarting. Fresh local clusters require the role setup in the root README. Hosted clusters use the [release procedure](../../../infra/RELEASE.md).
 
-Only on an empty disposable database use Alembic downgrade 0021 with the previous release. Downgrade refuses direct factor or transfer history. Prefer a forward fix on populated databases. Preserve direct access for transferred users. Restore matching database, application and keys only under an approved recovery plan. Keep the previous client until all users and staff have tested continuity, recovery and rollback. Retire old credentials and redirects separately after authorization.
+Only on an empty disposable database with writers stopped, use `alembic downgrade 0027` with the 0028 migration image and check `alembic current` before restoring the matching 0027 builds. Any recovery history blocks this downgrade. Older downgrades also guard direct factor, transfer and Tally history. Prefer a forward fix on populated databases. Preserve direct access for transferred users. Restore matching database, application and keys only under an approved recovery plan. Keep the previous client until all users and staff have tested continuity, recovery and rollback. Retire old credentials and redirects separately after authorization.

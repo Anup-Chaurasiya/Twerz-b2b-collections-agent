@@ -134,7 +134,9 @@ OPENINGS = """
     where i.bid=:bid """
 
 
-def bulk_rows(c: Connection, sql: str, bid: UUID) -> list[Row[Any]]:
+def bulk_rows(
+    c: Connection, sql: str, bid: UUID, day: date | None = None
+) -> list[Row[Any]]:
     """Protect full-book joins from quadratic plans before a new tenant has statistics.
 
     Leave point lookups, writes and pooled connections on their original settings.
@@ -142,7 +144,7 @@ def bulk_rows(c: Connection, sql: str, bid: UUID) -> list[Row[Any]]:
     """
     previous = c.scalar(text("show enable_nestloop"))
     c.execute(text("set local enable_nestloop=off"))
-    rows = list(c.execute(text(sql), {"bid": bid}))
+    rows = list(c.execute(text(sql), {"bid": bid, "day": day}))
     c.execute(
         text("select set_config('enable_nestloop',:previous,true)"),
         {"previous": previous},

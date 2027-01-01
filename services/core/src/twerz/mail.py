@@ -5,7 +5,7 @@ import hmac
 import json
 import os
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -15,8 +15,8 @@ from sqlalchemy import Connection, Engine, text
 
 from twerz import book_store as store
 from twerz import issues
-from twerz.collections import Entry, Journal
-from twerz.intelligence import Fake, Language, opt_out, render
+from twerz.collections import Entry, Journal, JournalSnapshot
+from twerz.intelligence import Language, LocalRules, opt_out, render
 from twerz.ledger import Clock
 from twerz.money import INDIA, business_day
 from twerz.today import BILLS, fresh
@@ -34,11 +34,16 @@ class MailCommand(BaseModel, extra="forbid"):
         "revoke",
         "stop",
         "policy",
+        "bank_check",
         "preview",
         "approve",
         "note",
         "reply",
         "cancel",
+        "rule",
+        "resume",
+        "contact",
+        "compare",
     ]
     address: str = Field(
         default="", pattern=r"^[a-z0-9][a-z0-9._-]{0,48}@example\.test$"
@@ -52,6 +57,13 @@ class MailCommand(BaseModel, extra="forbid"):
     enabled: bool = False
     start: int = Field(default=9, ge=0, le=23)
     end: int = Field(default=18, ge=1, le=24)
+    mode: Literal["off", "shadow", "review"] = "off"
+    overdue: int = Field(default=1, ge=1, le=365)
+    ceiling: str = Field(default="100000000", pattern=r"^[1-9][0-9]{0,13}$")
+    holidays: list[date] = Field(default_factory=list, max_length=60)
+    snooze: date | None = None
+    standing_until: date | None = None
+    template: Literal["balance-v1", "confirm-v1"] = "balance-v1"
     cap: int = Field(default=1, ge=1, le=3)
 
 
@@ -200,17 +212,53 @@ def latest(events: list[Data], *actions: str, **fields: Any) -> Data:
     )
 
 
+def template_body(template: str, language: Language, amount: int, day: date) -> str:
+    body = render(LocalRules().draft_message(language), amount, day)
+    if template == "confirm-v1":
+        return (
+            {
+                "en": "Please confirm the balance.",
+                "hi": "कृपया बकाया की पुष्टि करें।",
+                "hi-Latn": "Kripya bakaya ki pushti karein.",
+            }[language]
+            + "\n"
+            + body
+        )
+    return body
+
+
 class Thread:
-    def __init__(self, c: Connection, r: Request, clock: Clock):
+    def __init__(
+        self,
+        c: Connection,
+        r: Request | None,
+        clock: Clock,
+        *,
+        job: tuple[UUID, UUID] | None = None,
+        scoped: tuple[UUID, Journal] | None = None,
+    ):
         self.c = c
-        self.bid = store.scope(c, r)
-        role, actor = c.execute(
-            text("select current_role_for(:b),books_actor()"), {"b": self.bid}
-        ).one()
-        check(role == "owner", "Owner required", 403)
-        self.actor = str(actor)
+        self.review_only = scoped is not None
+        self.job = job
+        if job:
+            self.bid = job[0]
+            self.actor = str(job[1])
+        else:
+            assert r is not None
+            self.bid = scoped[0] if scoped else store.scope(c, r)
+            role, actor = c.execute(
+                text("select current_role_for(:b),books_actor()"), {"b": self.bid}
+            ).one()
+            check(role == "owner", "Owner required", 403)
+            self.actor = str(actor)
         self.now = clock()
-        self.j = Journal.load(c, self.bid)
+        self.j = (
+            Journal(JournalSnapshot.read(c, self.bid, planning=True))
+            if job
+            else scoped[1]
+            if scoped
+            else Journal.load(c, self.bid)
+        )
         self.version = store.revision(c, self.bid)
         self.events: list[Data] = list(
             c.scalars(
@@ -237,12 +285,18 @@ class Thread:
             actor=self.actor,
             at=self.now.isoformat(),
         )
-        self.c.execute(
-            text(
-                "insert into mail_events(bid,request_id,invoice,action,entry) values(:b,:k,:i,:a,cast(:v as jsonb))"
-            ),
-            {"b": self.bid, "k": key, "i": i, "a": action, "v": json.dumps(e)},
-        )
+        if self.job:
+            self.c.execute(
+                text("select record_mail(cast(:e as jsonb), :hold)"),
+                {"e": json.dumps(e), "hold": False},
+            )
+        else:
+            self.c.execute(
+                text(
+                    "insert into mail_events(bid,request_id,invoice,action,entry) values(:b,:k,:i,:a,cast(:v as jsonb))"
+                ),
+                {"b": self.bid, "k": key, "i": i, "a": action, "v": json.dumps(e)},
+            )
         self.events.append(e)
         return e
 
@@ -270,33 +324,62 @@ class Thread:
         p = self.j.position(i, day)
         buyer = self.buyer(i)
         grant = self.permission(buyer, d["address"])
+        related = {k for k in self.j.rows if self.j.related(i, k)}
         books = self.c.execute(
-            text(f"select as_of,conflict from ({BILLS}) x where invoice=:i"),
-            {"bid": self.bid, "i": i},
-        ).first()
+            text(f"select as_of,conflict from ({BILLS}) x where invoice=any(:ids)"),
+            {"bid": self.bid, "ids": list(related), "day": day},
+        ).all()
+        bank = latest(self.events, "bank_check", buyer=buyer)
+        paused = latest(self.events, "policy", enabled=False)
+        unresolved = any(
+            case.last.action != "release" and case.first.invoice in related
+            for case in issues.history(self.c, self.bid).values()
+        )
         recent = self.now - timedelta(hours=24)
         attempts = [
             e
             for e in self.events
             if e["buyer"] == buyer
-            and e["action"] == "accepted"
-            and e["submission"] != current
+            and e["action"] in ("accepted", "contact")
+            and (current is None or e.get("submission") != current)
         ]
+        rule = latest(self.events, "rule", invoice=str(i))
+        active = rule.get("mode") in ("shadow", "review")
+        incident = latest(self.events, "pause", "resume")
         checks = {
+            "incident paused": incident.get("action") == "pause",
+            "review changed": d.get("incident") != incident.get("id"),
+            "schedule changed": d.get("rule") != (rule.get("id") if active else None),
+            "shadow only": rule.get("mode") == "shadow" and not d.get("forecast"),
+            "not overdue": day <= self.j.rows[i].due,
+            "unconfirmed delivery": latest(
+                self.events, "unknown", "reconciled", buyer=buyer
+            ).get("action")
+            == "unknown",
             "email disabled": not self.policy.get("enabled"),
+            "approval predates pause": paused.get("id") != d.get("last_pause"),
+            "bank check required": bank.get("day") != day.isoformat()
+            or bank.get("version") != self.version,
+            "bank check changed": bank.get("id") != d.get("bank_check"),
             "permission changed": grant.get("action") != "grant"
             or grant.get("id") != d["permission"],
             "opt-out": bool(latest(self.events, "stop", buyer=buyer))
             or any(e.suppressed for e in p.blockers),
             "ledger changed": d["version"] != self.version,
             "paid": int(self.j.balance(i)) <= 0,
+            "bank review pending": any(k in self.j.bank_holds for k in related),
             "claim pending": any(
                 e.action in ("claim", "uncertain") for e in p.blockers
             ),
             "hold": p.held
-            or bool(issues.blocking(issues.history(self.c, self.bid), self.j, i)),
-            "active promise": bool(p.due and p.due >= day),
-            "stale records": not books or books.conflict or not fresh(books.as_of, day),
+            or unresolved
+            or any(e.invoice in related for e in self.j.pending.values()),
+            "active promise": any(
+                k in related and promise.day and promise.day >= day
+                for k, promise in self.j.promises.items()
+            ),
+            "stale records": len(books) != len(related)
+            or any(b.conflict or not b.as_of or not fresh(b.as_of, day) for b in books),
             "snoozed": self.c.scalar(
                 text(
                     "select exists(select from buyer_activity where bid=:b and buyer=:u and resume_on>:d)"
@@ -312,7 +395,11 @@ class Thread:
                 and e["action"] == "submitting"
                 and e["submission"] != current
                 and not latest(
-                    self.events, "blocked", "acknowledged", submission=e["submission"]
+                    self.events,
+                    "blocked",
+                    "acknowledged",
+                    "rejected",
+                    submission=e["submission"],
                 )
                 for e in self.events
             ),
@@ -333,11 +420,46 @@ class Thread:
                 )
             ),
         }
+        if active:
+            from twerz.mail_jobs import rule_checks
+
+            checks.update(rule_checks(self, i, rule, d, day))
         from twerz.telemetry import emit
 
-        if any(checks.values()):
+        if not self.review_only and not d.get("forecast") and any(checks.values()):
             emit("suppression", blocked=1, opt_out=int(bool(checks["opt-out"])))
         return [k for k, v in checks.items() if v]
+
+    def review_blocks(self, i: UUID) -> tuple[str, ...]:
+        """Explain the current owner simulation without returning private addresses."""
+        preview = latest(self.events, "preview", invoice=str(i))
+        approval = latest(self.events, "approved", target=preview.get("id"))
+        if approval and approval["actor"] == self.actor:
+            reasons = self.dispatch_reasons(i, approval)
+            if latest(
+                self.events,
+                "blocked",
+                "submitting",
+                "accepted",
+                "acknowledged",
+                submission=approval["submission"],
+            ):
+                reasons.append("submission already handled")
+        else:
+            draft = preview.get("draft") or {
+                "address": "",
+                "permission": None,
+                "version": self.version,
+                "expires": (self.now + timedelta(seconds=1)).isoformat(),
+                "proof": None,
+                "bank_check": latest(
+                    self.events, "bank_check", buyer=self.buyer(i)
+                ).get("id"),
+                "last_pause": latest(self.events, "policy", enabled=False).get("id"),
+            }
+            reasons = self.reasons(i, draft)
+            reasons.append("approval required")
+        return tuple(reasons)
 
     def inbound(self, b: Callback, fp: str) -> Data:
         sent = latest(self.events, "accepted", submission=str(b.submission))
@@ -392,17 +514,23 @@ class Thread:
             suppressed=stop,
         )
         self.j.apply(entry, new=True)
-        self.c.execute(
-            text("""insert into collection_events(bid,request_id,invoice,fingerprint,action,entry)
-            values(:b,:k,:i,:f,'uncertain',cast(:v as jsonb))"""),
-            {
-                "b": self.bid,
-                "k": entry.request_id,
-                "i": b.invoice,
-                "f": fp,
-                "v": entry.model_dump_json(),
-            },
-        )
+        if self.job:
+            self.c.execute(
+                text("select record_mail(cast(:e as jsonb), :hold)"),
+                {"e": entry.model_dump_json(), "hold": True},
+            )
+        else:
+            self.c.execute(
+                text("""insert into collection_events(bid,request_id,invoice,fingerprint,action,entry)
+                values(:b,:k,:i,:f,'uncertain',cast(:v as jsonb))"""),
+                {
+                    "b": self.bid,
+                    "k": entry.request_id,
+                    "i": b.invoice,
+                    "f": fp,
+                    "v": entry.model_dump_json(),
+                },
+            )
         if stop:
             self.add("stop", b.invoice, source=str(b.event))
         # A mismatched thread still needs a reversible hold for the verified
@@ -435,6 +563,74 @@ class Thread:
         def record(**fields: Any) -> Data:
             return self.add(a, i, b.request_id, fp=fp, **fields)
 
+        if a == "resume":
+            check(
+                latest(self.events, "pause", "resume").get("action") == "pause"
+                and b.message.strip(),
+                "Document incident review",
+            )
+            return record(message=b.message)
+        if a == "compare":
+            plan = latest(self.events, "forecast", invoice=str(i))
+            check(
+                plan
+                and plan["id"] == str(b.target)
+                and plan["mode"] == "shadow"
+                and plan["day"] == business_day(self.now).isoformat()
+                and plan["rule"]
+                == latest(self.events, "rule", invoice=str(i)).get("id"),
+                "Refresh shadow forecast",
+            )
+            return record(
+                target=plan["id"],
+                message=(
+                    "Agree" if b.enabled == bool(not plan["reasons"]) else "Disagree"
+                )
+                + " · owner would "
+                + ("send" if b.enabled else "skip"),
+            )
+        if a == "contact":
+            return record()
+        if a == "rule":
+            if b.mode == "off":
+                return record(mode="off")
+            grant = self.permission(buyer, b.address)
+            check(
+                self.policy.get("enabled") and grant.get("action") == "grant",
+                "Enable email and verify one recipient",
+            )
+            if b.standing_until:
+                today = business_day(self.now)
+                check(
+                    b.mode == "shadow"
+                    and today <= b.standing_until <= today + timedelta(days=30),
+                    "Standing approvals are shadow-only for up to 30 days",
+                )
+            return record(
+                **b.model_dump(
+                    mode="json",
+                    include={
+                        "mode",
+                        "address",
+                        "template",
+                        "language",
+                        "overdue",
+                        "ceiling",
+                        "holidays",
+                        "snooze",
+                        "standing_until",
+                    },
+                ),
+                permission=grant["id"],
+                policy=self.policy["id"],
+                sender="collections@example.test",
+                purpose="balance",
+                cadence="daily",
+                incident=latest(self.events, "pause", "resume").get("id"),
+                version_at_review=self.version,
+            )
+        if a == "bank_check":
+            return record(day=business_day(self.now).isoformat(), version=self.version)
         if a == "policy":
             check(b.start < b.end, "Check hours", 422)
             return record(enabled=b.enabled, start=b.start, end=b.end, cap=b.cap)
@@ -473,13 +669,27 @@ class Thread:
             proof = self.proofs(i).get(str(b.proof))
             check(not b.proof or proof, "Use checked proof from a released issue")
             day = business_day(self.now)
-            body = render(Fake().draft_message(b.language), int(self.j.balance(i)), day)
+            rule = latest(self.events, "rule", invoice=str(i))
+            if rule.get("mode") == "off":
+                rule = {}
+            body = template_body(
+                rule.get("template", "balance-v1"),
+                b.language,
+                int(self.j.balance(i)),
+                day,
+            )
             documents = self.permission(buyer, b.address, "documents")
             draft = {
                 "document_permission": documents.get("id")
                 if b.proof and documents.get("action") == "grant"
                 else None,
+                "last_pause": latest(self.events, "policy", enabled=False).get("id"),
+                "bank_check": latest(self.events, "bank_check", buyer=buyer).get("id"),
                 "channel": "email",
+                "sender": "collections@example.test",
+                "template": rule.get("template", "balance-v1"),
+                "rule": rule.get("id"),
+                "incident": latest(self.events, "pause", "resume").get("id"),
                 "purpose": "balance",
                 "address": b.address,
                 "permission": grant["id"],
@@ -537,6 +747,16 @@ class Thread:
         a = latest(self.events, "approved", submission=s)
         check(a and a["actor"] == self.actor, "Approval unavailable", 404)
         i = UUID(a["invoice"])
+        if a["draft"].get("rule") and not self.job:
+            return latest(
+                self.events,
+                "blocked",
+                "unknown",
+                "acknowledged",
+                "waiting",
+                "rejected",
+                submission=s,
+            ) or {"action": "scheduled", "submission": s}
         done = latest(
             self.events,
             "blocked",
@@ -616,6 +836,10 @@ def fake_submit(
 
 
 def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
+    from twerz.mail_jobs import forecast, register
+
+    register(app, clock)
+
     @app.post("/api/v1/mail/thread/{invoice}")
     def thread(request: Request, invoice: UUID) -> Data:
         with engine.begin() as c:
@@ -626,6 +850,8 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
                 "version": t.version,
                 "policy": t.policy,
                 "proofs": t.proofs(invoice),
+                "week": forecast(t, invoice),
+                "rule": latest(t.events, "rule", invoice=str(invoice)),
                 "events": [e for e in t.events if e["buyer"] in (buyer, None)],
             }
 

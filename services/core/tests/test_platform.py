@@ -77,6 +77,48 @@ def change(bid: str, version: int = 1, **kwargs: Any) -> dict[str, Any]:
     }
 
 
+def test_staff_with_preexisting_membership_cannot_use_it(
+    admin: Engine, accounts: tuple[TestClient, TestClient, str]
+) -> None:
+    # Before 0028 staff could redeem invitations, including first-owner codes.
+    _, staff, bid = accounts
+    sid = digest(staff.cookies[COOKIE])
+    with admin.begin() as c:
+        c.execute(
+            text("""insert into memberships(bid,uid,role)
+                select :bid,uid,'viewer' from sessions where sid=:sid"""),
+            {"bid": bid, "sid": sid},
+        )
+    assert staff.post("/api/v1/select", json={"business": bid}).status_code == 403
+    assert refresh(staff)["choices"] == []
+    with admin.begin() as c:
+        c.execute(
+            text("update sessions set selected=:bid where sid=:sid"),
+            {"bid": bid, "sid": sid},
+        )
+    assert staff.get("/api/v1/today").status_code == 401
+
+
+def test_dedicated_staff_cannot_join_or_create_customer_workspaces(
+    admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from twerz.first_owner import issue_owner
+
+    monkeypatch.setenv("TWERZ_PUBLIC_SIGNUP", "true")
+    staff, uid = identity(admin, True)
+    with admin.begin() as c:
+        code = issue_owner(c, f"{uid}@example.test")
+    body = {"company": "Sample", "language": "Hindi"}
+    accepted = staff.post("/api/v1/accept", json={**body, "code": code})
+    assert accepted.status_code == 403
+    for route in ("register/review", "register"):
+        result = staff.post(
+            "/api/v1/" + route, json={**body, "request_id": str(uuid4())}
+        )
+        assert result.status_code == 403
+    assert refresh(staff)["choices"] == []
+
+
 def test_paid_term_cannot_become_trial(
     accounts: tuple[TestClient, TestClient, str],
 ) -> None:

@@ -200,6 +200,7 @@ def test_pending_rescan_blocks_approved_simulation(
         return result
 
     act("policy", enabled=True)
+    act("bank_check")
     act("grant", address="fixture@example.test")
     draft = act("preview", address="fixture@example.test", message="Hello team")
     approval = act("approve", target=draft["id"], fingerprint=draft["fingerprint"])

@@ -18,12 +18,23 @@ class DatabaseSettings(BaseSettings):
         default="twerz_local",
         pattern=r"^(twerz_local|twerz_staging|twerz_production|twerz_test_[0-9a-f]{32})$",
     )
-    db_host: Literal["127.0.0.1", "db"] = "127.0.0.1"
+    db_host: str = "127.0.0.1"
     db_port: int = Field(default=55432, ge=1, le=65535)
     integrations: bool = False
 
     @model_validator(mode="after")
     def no_integrations(self) -> Self:
+        if self.db_host not in ("127.0.0.1", "db") and not (
+            self.env == "production"
+            and self.db_port == 5432
+            and len(self.db_host) <= 253
+            and re.fullmatch(
+                r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",
+                self.db_host,
+            )
+            and not self.db_host.split(".")[0].endswith("-pooler")
+        ):
+            raise ValueError("Use a direct production database hostname")
         if self.env in ("local", "test") and self.db_name in (
             "twerz_staging",
             "twerz_production",
@@ -47,6 +58,23 @@ class MigrationSettings(DatabaseSettings):
             )
         ):
             raise ValueError("Migration credentials required")
+        return self
+
+
+class OperatorSettings(DatabaseSettings):
+    operator_role: Literal["twerz_inviter", "twerz_recovery"]
+    operator_password: SecretStr = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_operator(self) -> Self:
+        password = self.operator_password.get_secret_value()
+        if not password.strip() or (
+            self.env in ("staging", "production")
+            and (
+                self.db_name != "twerz_" + self.env or password.startswith("synthetic-")
+            )
+        ):
+            raise ValueError("Dedicated operator credentials required")
         return self
 
 

@@ -4,8 +4,9 @@ import type { components } from '../schema'
 type Step = components['schemas']['Step']
 type Proof = components['schemas']['Proof']
 
-export function Security({method, csrf, signup, finished}: {
-  method: 'setup' | 'passkey' | 'totp', csrf: string, signup: boolean, finished: () => Promise<void>
+export function Security({method, csrf, signup, finished, check, reference, recovering}: {
+  method: 'setup' | 'passkey' | 'totp', csrf: string, signup: boolean, finished: (signedIn:boolean) => Promise<void>
+  reference?: string, recovering?: boolean, check: () => Promise<void>
 }) {
   const [step, setStep] = useState<Step>()
   const [busy, setBusy] = useState(false)
@@ -17,7 +18,7 @@ export function Security({method, csrf, signup, finished}: {
   async function send(body: Partial<Proof>): Promise<Step> {
     const response = await fetch('/api/v1/security', {
       method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
-      body:JSON.stringify(body),
+      body:JSON.stringify(body), signal:AbortSignal.timeout(15000),
     })
     if (!response.ok) throw response.status
     return response.json()
@@ -38,10 +39,11 @@ export function Security({method, csrf, signup, finished}: {
         if (!(credential instanceof PublicKeyCredential)) throw Error()
         next = await send({action:'confirm', credential:credential.toJSON() as Record<string, unknown>})
       }
-      if (next.action === 'done') await finished()
+      if (next.action === 'done') await finished(action !== 'cancel')
       else setStep(next)
     } catch (reason) {
-      if (reason === 401 || reason === 403 && !code) await finished()
+      if (reason === 401 || (reason === 403 && !code) || reason instanceof TypeError ||
+          (reason instanceof DOMException && reason.name === 'TimeoutError')) await check()
       setError(reason === 429 ? 'Too many attempts. Sign in again in 15 minutes.' :
         reason === 403 && code ? 'Check the code and your device clock. Wait for a new code if you already used this one.' :
         'Verification didn’t finish. Please retry or start sign-in again.')
@@ -51,7 +53,8 @@ export function Security({method, csrf, signup, finished}: {
   }
 
   return <>
-    <h1>{setup ? 'Secure your account' : 'Verify your identity'}</h1>
+    <h1>{recovering ? 'Replace your security method' : setup ? 'Secure your account' : 'Verify your identity'}</h1>
+    {recovering && <p role="status">Recovery approved. Other sessions have been signed out. Verify your new method to replace the old one.</p>}
     {signup && <ol className="vg-steps" aria-label="Workspace setup"><li>Account</li><li aria-current="step">Security</li><li>Business</li></ol>}
     {step?.action === 'code' ? <>
       {step.secret && <>
@@ -78,6 +81,13 @@ export function Security({method, csrf, signup, finished}: {
     </>}
     {busy && <p role="status">Checking security…</p>}
     {error && <p role="alert">{error}</p>}
+    {reference && <details>
+      <summary>Lost your security device?</summary>
+      <p>Contact support through your agreed channel for an identity check. Share only this reference during the review.</p>
+      <code>{reference}</code>
+      <p>Keep this tab open. Sign-in expires five minutes after the first check. If it expires, sign in again for a new reference.</p>
+      <button type="button" disabled={busy} onClick={() => void check()}>Check recovery approval</button>
+    </details>}
     <div className="vg-help"><button disabled={busy} onClick={() => void run('cancel')}>Cancel sign-in</button></div>
   </>
 }

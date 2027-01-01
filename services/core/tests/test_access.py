@@ -487,12 +487,56 @@ def test_review_recipient(admin: Engine) -> None:
 
     with admin.begin() as c:
         code = first_owner.issue_owner(c, "accounts@example.test")
+        with pytest.raises(ValueError, match="already exists"):
+            first_owner.issue_owner(c, "Accounts@example.test")
     assert client().post("/api/v1/accept", json={"code": code}).status_code == 403
     other = client("accounts")
     bid = join(other, code)
     assert any(
         b["bid"] == bid and b["role"] == "owner" for b in refresh(other)["choices"]
     )
+
+
+def test_operator_grants(admin: Engine) -> None:
+    from twerz.first_owner import issue_owner
+
+    # Roll back the temporary role and the invitation with the test transaction.
+    with admin.connect() as c:
+        role = "operator_" + uuid4().hex
+        c.exec_driver_sql(f"create role {role} nologin noinherit")
+        for name in ("twerz_runtime", "twerz_identity", "twerz_worker"):
+            for signature in (
+                "invite_first_owner(text,text)",
+                "approve_recovery(uuid,text,uuid)",
+            ):
+                assert not c.scalar(
+                    text("select has_function_privilege(:r,:s,'execute')"),
+                    {"r": name, "s": signature},
+                )
+        c.exec_driver_sql(
+            f"grant execute on function invite_first_owner(text,text) to {role}"
+        )
+        c.exec_driver_sql(f"set local role {role}")
+        assert not c.scalar(text("select has_table_privilege('invitations','select')"))
+        assert not c.scalar(
+            text(
+                "select has_function_privilege('approve_recovery(uuid,text,uuid)','execute')"
+            )
+        )
+        issue_owner(c, "restricted@example.test")
+
+
+def test_late_duplicate_does_not_erase_rotated_cookie(admin: Engine) -> None:
+    owner = client()
+    late = TestClient(
+        owner.app, base_url="https://testserver", headers=dict(owner.headers)
+    )
+    late.cookies.update(owner.cookies)
+    bid = join(owner, first(admin))
+    response = late.post("/api/v1/select", json={"business": bid})
+    assert response.status_code == 401
+    assert "set-cookie" not in response.headers
+    assert refresh(owner)["selected"] == bid
 
 
 def test_review_cleanup(admin: Engine) -> None:

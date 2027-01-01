@@ -1,6 +1,7 @@
 """Invoice evidence and issue holds are independent of the cash journal."""
 
 import json
+import re
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from typing import Annotated, Literal
@@ -15,9 +16,9 @@ from starlette.concurrency import run_in_threadpool
 from twerz import objects, proof
 from twerz.collections import Journal
 from twerz.identity import digest
-from twerz.intelligence import Scan
+from twerz.intelligence import Scan, document_values, redact
 from twerz.ledger import Clock
-from twerz.money import business_day
+from twerz.money import Paise, business_day
 
 Reason = Literal[
     "Missing invoice",
@@ -71,7 +72,9 @@ class IssueCommand(BaseModel, extra="forbid", str_strip_whitespace=True):
     )
 
 
-type Corrections = dict[Literal["buyer", "invoice", "date", "amount"], Evidence]
+type Corrections = dict[
+    Literal["buyer", "invoice", "date", "amount", "challan", "received_by"], Evidence
+]
 
 
 class ReviewCommand(IssueCommand):
@@ -87,6 +90,7 @@ class ScanReview(BaseModel):
 
 
 class IssueEvent(IssueCommand):
+    format: Literal["png", "pdf"] = "png"
     source_reply: UUID | None = None
     actor: UUID
     at: datetime
@@ -319,6 +323,7 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
 
                 evidence(c, bid, body.invoice, review_id)
             event = IssueEvent(
+                format="pdf" if data and data.startswith(b"%PDF-") else "png",
                 source_reply=review_id,
                 **body.model_dump(),
                 actor=actor,
@@ -405,6 +410,8 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
                 raise HTTPException(404, "Invoice unavailable")
         data = await proof.quarantine(request)
         await run_in_threadpool(proof.check, data, scanner)
+        if data.startswith(b"%PDF-"):
+            await run_in_threadpool(proof.page, data)
         if objects.enabled():
             prior = await run_in_threadpool(
                 write, request, body, data, (bid, actor), preflight=True
@@ -447,8 +454,7 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
             )
             return result
 
-    @app.post("/api/v1/issues/read")
-    def read(request: Request, ticket: Ticket) -> Response:
+    def original(request: Request, ticket: Ticket) -> tuple[bytes, UUID, UUID]:
         with engine.begin() as c:
             bid = store.scope(c, request)
             row = c.execute(
@@ -472,11 +478,21 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
                 row.entry["expires"]
             ):
                 raise HTTPException(410, "Access expired")
+            return content, bid, grant(c, bid, ticket.key)
+
+    @app.post("/api/v1/issues/read")
+    def read(request: Request, ticket: Ticket, page: int = 1) -> Response:
+        data, bid, doc = original(request, ticket)
+        content, total = proof.page(data, page)
+        with engine.begin() as c:
+            if store.scope(c, request) != bid or grant(c, bid, ticket.key) != doc:
+                raise HTTPException(410, "Refresh proof")
             return Response(
                 content,
                 media_type="image/png",
                 headers={
                     "Cache-Control": "private, no-store",
+                    "X-Proof-Pages": str(total),
                     "X-Content-Type-Options": "nosniff",
                     "Content-Security-Policy": "default-src 'none'; sandbox",
                 },
@@ -513,18 +529,102 @@ def routes(app: FastAPI, engine: Engine, clock: Clock, scanner: proof.Scanner) -
     @app.post("/api/v1/issues/ocr")
     def ocr(request: Request, ticket: Ticket, response: Response) -> Scan:
         response.headers["Cache-Control"] = "private, no-store"
-        result = recognize(bytes(read(request, ticket).body))
-        with engine.begin() as c:
-            bid = store.scope(c, request)
-            doc = grant(c, bid, ticket.key)
-            args = {"b": bid, "key": ticket.key, "doc": doc}
+        from twerz import assistant
+
+        data, bid, doc = original(request, ticket)
+        args = {"b": bid, "key": ticket.key, "doc": doc}
+
+        def cached(c: Connection) -> Scan | None:
             old = c.scalar(
                 text(
                     "select entry from issue_scans where bid=:b and event=:key and document=:doc"
                 ),
                 args,
             )
-            if old:
-                return Scan.model_validate(old)
+            return Scan.model_validate(old) if old else None
+
+        with engine.begin() as c:
+            if store.scope(c, request) != bid or grant(c, bid, ticket.key) != doc:
+                raise HTTPException(410, "Refresh proof")
+            if old := cached(c):
+                return old
+            invoice = c.scalar(
+                text(
+                    "select invoice from issue_events where bid=:b and action='attach' and request_id=:doc"
+                ),
+                args,
+            )
+            row = Journal.load(c, bid, for_posting=invoice).rows[invoice]
+            version = store.revision(c, bid)
+
+        def current(c: Connection) -> UUID:
+            if (
+                store.scope(c, request) != bid
+                or grant(c, bid, ticket.key) != doc
+                or store.revision(c, bid) != version
+            ):
+                raise HTTPException(409, "Refresh and reopen the proof")
+            return bid
+
+        first, count = proof.page(data)
+        pages = []
+        for n in range(1, count + 1):
+            image = first if n == 1 else proof.page(data, n)[0]
+            try:
+                pages.append(recognize(image).source)
+            except HTTPException as exc:
+                if exc.status_code != 503 or count == 1:
+                    raise
+                pages.append("")
+        source = "\f".join(pages)
+        fields, warnings = document_values(source)
+        for f in fields.fields:
+            value = f.source.quote.strip()
+            if (
+                f.field in ("invoice", "buyer")
+                and value.casefold()
+                != str(row.bill if f.field == "invoice" else row.buyer).casefold()
+            ):
+                warnings.append(
+                    f"Check {f.field} against this invoice before continuing."
+                )
+            if f.field == "amount":
+                try:
+                    if Paise.parse(
+                        re.sub(r"^(?:INR|₹)\s*", "", value, flags=re.IGNORECASE)
+                    ).value != int(row.original):
+                        warnings.append(
+                            "Total differs from original invoice. Check the source."
+                        )
+                except ValueError:
+                    warnings.append("Unclear amount. Verify manually.")
+        result = Scan(source=source, document=fields, warnings=warnings)
+        model, mode = assistant.assist(
+            request,
+            invoice,
+            "document",
+            str((doc, version)),
+            current,
+            lambda adapter: adapter.extract_document(source),
+            eligible=bool(
+                fields.fields
+                and not warnings
+                and redact(source) == source
+                and len(source.encode()) <= 3600
+            ),
+        )
+        result.mode = mode
+        if model is not None:
+            if model == fields:
+                result.document = model
+            else:
+                result.mode = "manual"
+                result.warnings.append(
+                    "Extraction differs from the labelled fields. Verify manually."
+                )
+        with engine.begin() as c:
+            current(c)
+            if old := cached(c):
+                return old
             c.execute(SAVE_SCAN, {**args, "entry": result.model_dump_json()})
         return result

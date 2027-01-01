@@ -273,6 +273,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/daily/rescan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rescan */
+        post: operations["rescan_api_v1_daily_rescan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/daily/device": {
         parameters: {
             query?: never;
@@ -386,6 +403,23 @@ export interface paths {
         put?: never;
         /** Change */
         post: operations["change_api_v1_platform_terms_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Billing */
+        post: operations["billing_api_v1_billing_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -559,6 +593,23 @@ export interface paths {
         put?: never;
         /** Draft */
         post: operations["draft_api_v1_draft__invoice__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/local-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Callback */
+        post: operations["callback_api_v1_mail_local_events_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -960,6 +1011,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/today/decisions/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Explain */
+        post: operations["explain_api_v1_today_decisions_explain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/today/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Cases */
+        get: operations["read_cases_api_v1_today_decisions_get"];
+        put?: never;
+        /** Review Case */
+        post: operations["review_case_api_v1_today_decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/worker": {
         parameters: {
             query?: never;
@@ -1112,6 +1198,8 @@ export interface components {
             /** Reviewed Day */
             reviewed_day?: string | null;
         };
+        /** @enum {string} */
+        Action: "verify_transfer" | "retrieve_proof" | "resolve_mismatch" | "wait" | "refresh" | "review_draft" | "ask_person";
         /** Activity */
         Activity: {
             /**
@@ -1385,6 +1473,20 @@ export interface components {
             /** Shortfall */
             shortfall?: string;
         };
+        /** Board */
+        Board: {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /** Cases */
+            cases: components["schemas"]["Snapshot"][];
+            /** Records */
+            records: components["schemas"]["Record"][];
+            /** Explainable */
+            explainable?: string[];
+        };
         /** Body_migrate_api_v1_auth_google_migrate_post */
         Body_migrate_api_v1_auth_google_migrate_post: {
             /** Ticket */
@@ -1498,10 +1600,94 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "buyer" | "invoice" | "date" | "amount";
+            field: "buyer" | "invoice" | "date" | "amount" | "challan" | "received_by";
             source: components["schemas"]["Span"];
             /** Uncertain */
             uncertain: boolean;
+        };
+        /** CaseDecision */
+        CaseDecision: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            key: components["schemas"]["CaseKey-Input"];
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "correct" | "dismiss";
+            correction?: components["schemas"]["Action"] | null;
+            /** Explanation Id */
+            explanation_id?: string | null;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+        };
+        /** CaseKey */
+        "CaseKey-Input": {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /**
+             * Buyer
+             * Format: uuid
+             */
+            buyer: string;
+            /**
+             * Invoice
+             * Format: uuid
+             */
+            invoice: string;
+            /** Version */
+            version: string;
+            /**
+             * Safety
+             * @default
+             */
+            safety: string;
+        };
+        /** CaseKey */
+        "CaseKey-Output": {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /**
+             * Buyer
+             * Format: uuid
+             */
+            buyer: string;
+            /**
+             * Invoice
+             * Format: uuid
+             */
+            invoice: string;
+            /** Version */
+            version: string;
+            /**
+             * Safety
+             * @default
+             */
+            safety: string;
+        };
+        /** CaseSource */
+        CaseSource: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "document" | "reply";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Version */
+            version: number;
         };
         /** Change */
         Change: {
@@ -1527,6 +1713,17 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** Citation */
+        Citation: {
+            source: components["schemas"]["CaseSource"];
+            /** Page */
+            page?: number | null;
+            /** Span */
+            span?: [
+                number,
+                number
+            ] | null;
+        };
         /** Columns */
         Columns: {
             /** Headers */
@@ -1549,6 +1746,15 @@ export interface components {
             mapping: number[];
             /** Saved */
             saved: boolean;
+        };
+        /** Command */
+        Command: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            key: components["schemas"]["CaseKey-Input"];
         };
         /** ConfirmResults */
         ConfirmResults: {
@@ -1776,6 +1982,38 @@ export interface components {
         };
         /** DailyState */
         DailyState: {
+            /** Contact */
+            contact?: string | null;
+            /** Trusted */
+            trusted?: string | null;
+            /** Problem */
+            problem?: string | null;
+            /** Rescan */
+            rescan?: string | null;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /**
+             * Offline
+             * @default false
+             */
+            offline: boolean;
+            /**
+             * Mapped
+             * @default false
+             */
+            mapped: boolean;
+            /** Observed */
+            observed?: string | null;
+            /** Last Review */
+            last_review?: string | null;
+            /**
+             * Drift
+             * @default false
+             */
+            drift: boolean;
             /** Generation */
             generation?: string | null;
             /** Guid */
@@ -2155,6 +2393,29 @@ export interface components {
              */
             last_active_day: string;
         };
+        /** Explanation */
+        Explanation: {
+            /**
+             * Mode
+             * @default manual
+             * @enum {string}
+             */
+            mode: "manual" | "simulation" | "gemini";
+            /** Explanation Id */
+            explanation_id?: string | null;
+            /** Reason */
+            reason?: ("promise" | "missing_document") | null;
+            /** Quote */
+            quote?: string | null;
+            /** Start */
+            start?: number | null;
+            /** End */
+            end?: number | null;
+            /** Source */
+            source?: string | null;
+            /** Version */
+            version?: number | null;
+        };
         /** ExportRequest */
         ExportRequest: {
             /**
@@ -2175,6 +2436,39 @@ export interface components {
              */
             invoice: string;
         };
+        /** Facts */
+        Facts: {
+            /** Invoice Number */
+            invoice_number: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Checked
+             * Format: date-time
+             */
+            checked: string;
+            /** Outstanding Paise */
+            outstanding_paise: string;
+            /** Promise Due */
+            promise_due: string | null;
+            /** Current Shortfall Paise */
+            current_shortfall_paise: string | null;
+            /** Cutoff Shortfall Paise */
+            cutoff_shortfall_paise: string | null;
+            /** Claim */
+            claim: boolean;
+            /** Dispute */
+            dispute: boolean;
+            /** Conflict */
+            conflict: boolean;
+            /** Hold Task */
+            hold_task: boolean;
+            /** Assignee */
+            assignee: string | null;
+        };
         /** Finding */
         Finding: {
             intent: components["schemas"]["Intent"];
@@ -2192,6 +2486,23 @@ export interface components {
              * @enum {string}
              */
             status: "live" | "ready" | "unavailable";
+        };
+        /** ImportConfirmation */
+        ImportConfirmation: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Preview Hash */
+            preview_hash: string;
+            /** Version */
+            version: number;
+            /**
+             * Link Csv
+             * @default false
+             */
+            link_csv: boolean;
         };
         /** @enum {string} */
         Intent: "promise" | "paid_claim" | "dispute" | "opt_out" | "missing_document" | "unpaid" | "unclear";
@@ -2285,6 +2596,12 @@ export interface components {
             finding?: string | null;
             /** Accepted By */
             accepted_by?: string | null;
+            /**
+             * Format
+             * @default png
+             * @enum {string}
+             */
+            format: "png" | "pdf";
             /** Source Reply */
             source_reply?: string | null;
             /**
@@ -2359,7 +2676,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "grant" | "revoke" | "stop" | "policy" | "preview" | "approve" | "note" | "reply" | "cancel";
+            action: "grant" | "revoke" | "stop" | "policy" | "bank_check" | "preview" | "approve" | "note" | "reply" | "cancel" | "rule" | "resume" | "contact" | "compare";
             /**
              * Address
              * @default
@@ -2402,6 +2719,34 @@ export interface components {
              * @default 18
              */
             end: number;
+            /**
+             * Mode
+             * @default off
+             * @enum {string}
+             */
+            mode: "off" | "shadow" | "review";
+            /**
+             * Overdue
+             * @default 1
+             */
+            overdue: number;
+            /**
+             * Ceiling
+             * @default 100000000
+             */
+            ceiling: string;
+            /** Holidays */
+            holidays?: string[];
+            /** Snooze */
+            snooze?: string | null;
+            /** Standing Until */
+            standing_until?: string | null;
+            /**
+             * Template
+             * @default balance-v1
+             * @enum {string}
+             */
+            template: "balance-v1" | "confirm-v1";
             /**
              * Cap
              * @default 1
@@ -2532,6 +2877,52 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** PlanChange */
+        PlanChange: {
+            /**
+             * Bid
+             * Format: uuid
+             */
+            bid: string;
+            /**
+             * Ticket
+             * Format: uuid
+             */
+            ticket: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "order" | "settle" | "refund" | "cancel";
+            /** Paise */
+            paise: number;
+            /** Reference */
+            reference?: string | null;
+            /** Version */
+            version: number;
+            /** Access Version */
+            access_version?: number | null;
+            /** Message */
+            message: string;
+        };
+        /** PlanStatus */
+        PlanStatus: {
+            /** Plan Version */
+            plan_version: number;
+            /** Refunded */
+            refunded: number;
+            /** Cancelled */
+            cancelled: boolean;
+            /** Starts */
+            starts: string | null;
+            /** Ends */
+            ends: string | null;
+        };
         /** Position */
         Position: {
             /**
@@ -2608,6 +2999,8 @@ export interface components {
             source?: string | null;
             /** Cancelled */
             cancelled?: string[] | null;
+            /** Csv Matches */
+            csv_matches?: string[] | null;
         };
         /** Problem */
         Problem: {
@@ -2618,6 +3011,16 @@ export interface components {
         };
         /** Profile */
         Profile: {
+            /**
+             * Recovery Reference
+             * @default
+             */
+            recovery_reference: string;
+            /**
+             * Recovering
+             * @default false
+             */
+            recovering: boolean;
             /** Factor */
             factor?: ("setup" | "passkey" | "totp") | null;
             /**
@@ -2686,6 +3089,14 @@ export interface components {
         };
         /** Proposal */
         Proposal: {
+            /** Check */
+            check: string;
+            /**
+             * Mode
+             * @default local
+             * @enum {string}
+             */
+            mode: "local" | "simulation" | "gemini" | "manual";
             reply: components["schemas"]["Reply"] | null;
             /** Amount */
             amount: string | null;
@@ -2734,6 +3145,7 @@ export interface components {
             category: "renewal" | "support";
             /** Message */
             message: string;
+            plan?: components["schemas"]["PlanStatus"] | null;
             /** Name */
             name: string;
             /**
@@ -2773,6 +3185,33 @@ export interface components {
              */
             schedule: boolean;
         };
+        /** Record */
+        Record: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            key: components["schemas"]["CaseKey-Output"];
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "correct" | "dismiss";
+            correction?: components["schemas"]["Action"] | null;
+            /** Explanation Id */
+            explanation_id?: string | null;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            suggested: components["schemas"]["Action"];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Outcome */
+            outcome: ("resolved" | "unresolved" | "superseded") | null;
+        };
         /** Registration */
         Registration: {
             /**
@@ -2807,6 +3246,43 @@ export interface components {
             invoice: components["schemas"]["Span"] | null;
             /** Confirm */
             confirm: ("date" | "amount" | "invoice" | "intent")[];
+        };
+        /** Rescan */
+        Rescan: {
+            /**
+             * Business
+             * Format: uuid
+             */
+            business: string;
+            /**
+             * Generation
+             * Format: uuid
+             */
+            generation: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+        };
+        /** Resolution */
+        Resolution: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            key: components["schemas"]["CaseKey-Input"];
+            /**
+             * Parent
+             * Format: uuid
+             */
+            parent: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "resolved" | "unresolved" | "superseded";
         };
         /** Results */
         Results: {
@@ -2940,12 +3416,20 @@ export interface components {
         Scan: {
             /**
              * Version
-             * @default tesseract-eng-hin-v1/extract-v2
+             * @default tesseract-eng-hin-v1/extract-v3
              */
             version: string;
             /** Source */
             source: string;
             document: components["schemas"]["Document"];
+            /** Warnings */
+            warnings?: string[];
+            /**
+             * Mode
+             * @default local
+             * @enum {string}
+             */
+            mode: "local" | "simulation" | "gemini" | "manual";
         };
         /** ScanReview */
         ScanReview: {
@@ -2961,6 +3445,32 @@ export interface components {
             scan_id: string;
             original: components["schemas"]["Scan"];
             corrections: components["schemas"]["Corrections"];
+        };
+        /** Snapshot */
+        Snapshot: {
+            key: components["schemas"]["CaseKey-Output"];
+            trusted: components["schemas"]["Facts"];
+            action: components["schemas"]["Action"];
+            /** Reason */
+            reason: string;
+            /** Evidence */
+            evidence: components["schemas"]["Citation"][];
+            /**
+             * Override
+             * @enum {string}
+             */
+            override: "ask_person" | "dismiss";
+            /**
+             * Contact Blocks
+             * @default []
+             */
+            contact_blocks: string[];
+            /**
+             * Schema
+             * @default today.v1
+             * @constant
+             */
+            schema: "today.v1";
         };
         /** @enum {string} */
         Source: "fixture-a" | "fixture-b";
@@ -3009,9 +3519,8 @@ export interface components {
             /**
              * Page
              * @default 1
-             * @constant
              */
-            page: 1;
+            page: number;
         };
         /** Step */
         Step: {
@@ -3132,6 +3641,8 @@ export interface components {
             source: components["schemas"]["Source"];
             /** Cancelled */
             cancelled: string[];
+            /** Csv Matches */
+            csv_matches?: string[] | null;
             /** Device */
             device: number;
             revision: components["schemas"]["Revision"];
@@ -3296,6 +3807,18 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** Wording */
+        Wording: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "local" | "simulation" | "gemini" | "manual";
+            /** Greeting */
+            greeting: string;
+            /** Body */
+            body: string;
         };
         /** WorkControl */
         WorkControl: {
@@ -3870,6 +4393,39 @@ export interface operations {
             };
         };
     };
+    rescan_api_v1_daily_rescan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rescan"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     receive_api_v1_daily_device_post: {
         parameters: {
             query?: never;
@@ -3886,7 +4442,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        [key: string]: boolean;
+                        [key: string]: boolean | string | null;
                     };
                 };
             };
@@ -4068,6 +4624,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AccessChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    billing_api_v1_billing_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChange"];
             };
         };
         responses: {
@@ -4324,7 +4913,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Confirmation"];
+                "application/json": components["schemas"]["ImportConfirmation"];
             };
         };
         responses: {
@@ -4499,7 +5088,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string;
+                    "application/json": components["schemas"]["Wording"];
                 };
             };
             /** @description Validation Error */
@@ -4510,6 +5099,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    callback_api_v1_mail_local_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5386,6 +5993,92 @@ export interface operations {
             };
         };
     };
+    explain_api_v1_today_decisions_explain_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Command"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Explanation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_cases_api_v1_today_decisions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+        };
+    };
+    review_case_api_v1_today_decisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseDecision"] | components["schemas"]["Resolution"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_api_v1_worker_get: {
         parameters: {
             query?: never;
@@ -5527,7 +6220,9 @@ export interface operations {
     };
     read_api_v1_issues_read_post: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

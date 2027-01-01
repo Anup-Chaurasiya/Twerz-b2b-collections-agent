@@ -2,6 +2,7 @@
 
 import http.client
 import re
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 from io import BytesIO
 from uuid import UUID
@@ -70,10 +71,10 @@ def one(el: ET.Element, name: str) -> str:
 
 
 def collection(data: bytes, kind: str) -> list[ET.Element]:
+    require(len(data) <= MAX_XML, "Oversize export")
     raw = data.decode("utf-8-sig")
     require(
-        len(data) <= MAX_XML
-        and "<!" not in raw
+        "<!" not in raw
         and "\x00" not in raw
         and not re.search(r"encoding\s*=\s*['\"](?!utf-8['\"])", raw, re.IGNORECASE),
         "Invalid XML",
@@ -89,6 +90,14 @@ def collection(data: bytes, kind: str) -> list[ET.Element]:
         require(depth <= 12 and nodes <= 160000, "Invalid structure")
     if root is None or root.tag != "ENVELOPE" or root.find(".//LINEERROR") is not None:
         raise ValueError("Invalid envelope")
+    require(
+        len(root.findall("HEADER")) == 1
+        and len(root.findall("BODY")) == 1
+        and len(root.findall("BODY/DATA")) == 1
+        and len(root.findall("HEADER/VERSION")) <= 1
+        and all(n.text == "1" and not len(n) for n in root.findall("HEADER/VERSION")),
+        "Unsupported envelope",
+    )
     require(one(root, "HEADER/STATUS") == "1", "Export failed")
     sets = root.findall("BODY/DATA/COLLECTION")
     require(
@@ -129,14 +138,22 @@ def money(value: int) -> str:
 
 
 def parse(data: bytes, generation: UUID, guid: str, start: date, day: date) -> Report:
-    sales: dict[tuple[str, str], SourceBill] = {}
-    applied: dict[tuple[str, str], int] = {}
+    sales: dict[tuple[str, str, int], SourceBill] = {}
+    references: dict[tuple[str, str], list[tuple[str, str, int]]] = defaultdict(list)
+    receipts: list[tuple[str, str, date, int]] = []
+    cancelled_ids: dict[str, int] = {}
+    applied: dict[tuple[str, str, int], int] = defaultdict(int)
     seen = set()
     mark = 0
     for v in collection(data, "VOUCHER"):
         require(one(v, "TWERZCOMPANY") == guid, "Company changed")
         voucher = one(v, "GUID")
-        alteration = int(one(v, "ALTERID"))
+        version = one(v, "ALTERID")
+        require(
+            bool(re.fullmatch(GUID, voucher) and re.fullmatch("[0-9]{1,19}", version)),
+            "Invalid voucher identity",
+        )
+        alteration = int(version)
         require(voucher not in seen and alteration > 0, "Invalid voucher")
         seen.add(voucher)
         mark = max(mark, alteration)
@@ -145,7 +162,10 @@ def parse(data: bytes, generation: UUID, guid: str, start: date, day: date) -> R
             cancelled in ("Yes", "No") and one(v, "ISOPTIONAL") == "No",
             "Review voucher",
         )
+        issued = calendar(one(v, "DATE"))
+        require(start <= issued <= day, "Check voucher date")
         if cancelled == "Yes":
+            cancelled_ids[voucher] = alteration
             continue
         kind = one(v, "VOUCHERTYPENAME")
         require(kind in ("Sales", "Receipt"), "Unsupported voucher type")
@@ -157,8 +177,6 @@ def parse(data: bytes, generation: UUID, guid: str, start: date, day: date) -> R
             and one(v, "TWERZCURRENCY") in ("INR", "Rs.", "\u20b9"),
             "Check ledger",
         )
-        issued = calendar(one(v, "DATE"))
-        require(start <= issued <= day, "Check voucher date")
         entries = v.findall("ALLLEDGERENTRIES.LIST") + v.findall("LEDGERENTRIES.LIST")
         party_entries = [e for e in entries if one(e, "LEDGERNAME") == party]
         require(len(party_entries) == 1, "Missing or split party")
@@ -174,8 +192,9 @@ def parse(data: bytes, generation: UUID, guid: str, start: date, day: date) -> R
         require(
             value > 0 and amount(one(e, "AMOUNT"), sale) == value, "Allocation mismatch"
         )
-        key = ledger, ref
         if sale:
+            key = ledger, ref, issued.year - int(issued.month < 4)
+            references[ledger, ref].append(key)
             require(
                 one(a, "BILLTYPE") == "New Ref" and key not in sales,
                 "Ambiguous reference",
@@ -197,15 +216,26 @@ def parse(data: bytes, generation: UUID, guid: str, start: date, day: date) -> R
             )
         else:
             require(one(a, "BILLTYPE") == "Agst Ref", "Review receipt")
-            applied[key] = applied.get(key, 0) + value
-    require(applied.keys() <= sales.keys(), "Unmatched allocation")
+            receipts.append((ledger, ref, issued, value))
+    for ledger, ref, paid, value in receipts:
+        candidates = [
+            k for k in references[ledger, ref] if sales[k].issued <= paid.isoformat()
+        ]
+        require(len(candidates) == 1, "Ambiguous or unmatched receipt")
+        applied[candidates[0]] += value
     bills = []
     for key, bill in sorted(sales.items()):
         balance = Paise.parse(bill.original).value - applied.get(key, 0)
         require(balance >= 0, "Review excess allocation")
         bills.append(bill.model_copy(update={"outstanding": money(balance)}))
     report = Report(
-        generation=generation, guid=guid, day=day, watermark=mark, bills=bills
+        generation=generation,
+        guid=guid,
+        day=day,
+        watermark=mark,
+        bills=bills,
+        cancellations=cancelled_ids,
+        books_from=start,
     )
     report.validate_rows("Source")
     return report

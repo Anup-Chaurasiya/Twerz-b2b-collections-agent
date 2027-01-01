@@ -7,6 +7,7 @@ import { Mail } from './Mail'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useLocation, useMatch, useNavigate, useParams } from 'react-router'
+import { BillComparison } from './TallyPreview'
 import { Tally } from './Tally'
 import { Bank } from './Bank'
 import type { components } from '../schema'
@@ -57,7 +58,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json().catch(() => { throw new UncertainResult('Could not read the response. Retry the same action.') })
 }
 
-function post(csrf: string, body: Schema['Confirmation'] | Decision): RequestInit {
+function post(csrf: string, body: Schema['ImportConfirmation'] | Decision): RequestInit {
   return { method: 'POST', headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
 }
 
@@ -98,12 +99,16 @@ function Report({ report: p, confirmed }: { report: Preview, confirmed: boolean 
   const rows = exceptions ? p.rows.filter(r => ['difference', 'missing', 'duplicate'].includes(r.status)) : p.rows
   return <>
     <h1 tabIndex={-1}>{confirmed ? 'Confirmed import' : 'Verify invoices'}</h1>
-    <p>{p.source && <>Mock Tally · {p.source} · </>}{p.company} · Books as of {date(p.as_of)} · INR</p>
+    <p>{p.source === 'daily-xml-v1' ? 'TallyPrime · ' : p.source && <>Mock Tally · {p.source} · </>}{p.company} · Books as of {date(p.as_of)} · INR</p>
     <div className="totals">
       <span>{p.source ? 'Snapshot total' : 'File total'} <strong>{rupees(p.file_total)}</strong></span>
       <span>{confirmed ? 'Tracked at confirmation' : 'Tracked after import'} <strong>{rupees(p.tracked_total)}</strong></span>
     </div>
     <p>{count} file {count === 1 ? 'row' : 'rows'} · {additions} new · {duplicates} {duplicates === 1 ? 'duplicate' : 'duplicates'} · {flagged} flagged</p>
+    {p.source === 'daily-xml-v1' && <div className="snapshot">
+      <h2>Compare by buyer</h2>
+      <BillComparison report={{ rows: p.rows, cancelled: p.cancelled ?? [], csv_overlap: p.csv_matches ?? [], conflicts: [] }} />
+    </div>}
     {!!duplicates && <p>Exact duplicates count once in the file total.</p>}
     {!!flagged && <p className="notice">Changed and missing invoices keep their recorded balances. Review them after confirmation. No payment is recorded.</p>}
     {flagged + duplicates > 0 && <button className="secondary" aria-pressed={exceptions}
@@ -137,6 +142,7 @@ function Steps({ step }: { step: number }) {
 
 function ImportForm({ business, csrf }: Access) {
   const navigate = useNavigate()
+  const [linkedBatch, setLinkedBatch] = useState<string>()
   const [dragging, setDragging] = useState(false)
   const [draft, setDraft] = useState<Upload>()
   const [issues, setIssues] = useState<Schema['Problem'][]>([])
@@ -186,7 +192,7 @@ function ImportForm({ business, csrf }: Access) {
   }
   async function confirm(data: Preview, key: string) {
     await request('imports/' + data.id + '/commit', post(csrf, {
-      request_id: key, preview_hash: data.preview_hash, version: data.version,
+      request_id: key, link_csv: linkedBatch === data.id, preview_hash: data.preview_hash, version: data.version,
     }))
     if (panel.current) navigate('/imports/' + data.id)
   }
@@ -207,6 +213,11 @@ function ImportForm({ business, csrf }: Access) {
     {business.role !== 'viewer' && <Steps step={step} />}
     {preview ? <>
       <Report report={preview.data} confirmed={false} />
+      {!!preview.data.csv_matches?.length && <label className="tally tally-confirm">
+        <input type="checkbox" disabled={busy || !!outcome} checked={linkedBatch === preview.data.id}
+          onChange={e => setLinkedBatch(e.target.checked ? preview.data.id : undefined)} />
+        I checked the company, ledger IDs, financial years and bill numbers against the existing CSV openings.
+      </label>}
       {outcome === 'unknown' && <p className="notice">Confirmation uncertain. Check the batch or retry Confirm import with the same request. Avoid uploading again.
         <button className="secondary" disabled={busy} onClick={() => void run(() => checkBatch(preview.data.id))}>Check batch</button></p>}
       <div className="actions">
@@ -216,7 +227,7 @@ function ImportForm({ business, csrf }: Access) {
           setError('')
           if (draft) setDraft({ ...draft, key: crypto.randomUUID() })
         }}>{draft ? 'Back to mapping' : 'Back to imports'}</button>
-        <button disabled={busy || outcome === 'stale'} onClick={() => void run(() => confirm(preview.data, preview.key))}>Confirm import</button>
+        <button disabled={busy || outcome === 'stale' || (!!preview.data.csv_matches?.length && linkedBatch !== preview.data.id)} onClick={() => void run(() => confirm(preview.data, preview.key))}>Confirm import</button>
       </div>
     </> : draft ? <>
       <h1 tabIndex={-1}>Map columns</h1>
@@ -364,7 +375,7 @@ function Invoice({ business, csrf, id }: Access & { id: string }) {
       <Review enabled={business.review_enabled} key={context + business.review_enabled} info={info} csrf={csrf} reload={query.refetch} />
     </div>}
     {mail && <div className="case-part" id="case-Mail" tabIndex={-1}>
-      <Mail key={context} held={held} invoice={info.id} version={info.version} csrf={csrf} reload={query.refetch} />
+      <Mail reviewEnabled={business.review_enabled} key={context} held={held} invoice={info.id} version={info.version} csrf={csrf} reload={query.refetch} />
     </div>}
     <div className="case-part" id="case-Sources" tabIndex={-1}>
       <h2>Import sources</h2>
@@ -427,24 +438,27 @@ function DailyBooks({ business, csrf, onReview }: Access & { onReview: (data: Pr
     queryFn: () => request<Schema['DailyState']>('daily?business=' + bid),
   })
   const state = query.data
-  async function act(action: 'issue' | 'revoke' | 'preview') {
+  const editable = !state?.generation || (state.revoked && !state.mapped)
+  async function act(action: 'issue' | 'revoke' | 'preview' | 'rescan') {
     if (!state || busy) return
     setBusy(true)
     setError('')
     setIssued(undefined)
     const cmd = { business: bid, request_id: crypto.randomUUID() }
-    const options = (body: Schema['DailyControl'] | Schema['DailyReview']) => ({
+    const options = (body: Schema['Rescan'] | Schema['DailyControl'] | Schema['DailyReview']) => ({
       method: 'POST', headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
     try {
-      if (action === 'preview' && state.pending && state.generation) {
+      if (action === 'rescan') {
+        if (state.generation) await request('daily/rescan', options({ ...cmd, generation: state.generation }))
+      } else if (action === 'preview' && state.pending && state.generation) {
         onReview(await request<Preview>('daily/preview', options({
           ...cmd, generation: state.generation, day: state.pending,
         })))
       } else if (action !== 'preview') {
         setIssued(await request<Schema['DailyState']>('daily', options({
-          ...cmd, guid: state.guid ?? guid, company: state.company ?? company,
+          ...cmd, guid: editable ? guid : state.guid ?? guid, company: editable ? company : state.company ?? company,
           expected: state.generation ?? null, revoke: action === 'revoke',
         })))
       }
@@ -456,21 +470,24 @@ function DailyBooks({ business, csrf, onReview }: Access & { onReview: (data: Pr
       setConfirmed(false)
     }
   }
-  return <details className="tally">
+  return <details id="daily-sync" className="tally">
     <summary>TallyPrime daily sync</summary>
     <p>{business.name} · Read-only invoice snapshots. Review before saving.</p>
     {query.isError && <p role="alert">Could not load device status.</p>}
     {error && <p role="alert">{error}</p>}
     {state && !query.isError && <>
       {state.company && <p>{state.company} · {state.guid}</p>}
+      {state.generation && <p>Last trusted books · {state.trusted ? date(state.trusted) : 'No reconciled import yet'}</p>}
+      {state.drift && state.last_review && <p className="notice">The last review found differences. Recorded balances are preserved. <Link to={'/imports/' + state.last_review}>Check flagged invoices</Link></p>}
+      {state.revoked && <p>Access revoked. Use a current CSV with the same company and buyer references, or pair a replacement device.</p>}
       {!state.generation || state.revoked ? <>
-        {!state.generation && <>
+        {editable && <>
           <label>Company GUID<input value={guid} onChange={e => { setGuid(e.target.value); setConfirmed(false) }} /></label>
           <label>Company reference used in CSV<input value={company} onChange={e => { setCompany(e.target.value); setConfirmed(false) }} /></label>
         </>}
         <label className="tally-confirm"><input type="checkbox" checked={confirmed}
           onChange={e => setConfirmed(e.target.checked)} />Allow this company to send daily invoices to {business.name} until revoked.</label>
-        <button disabled={busy || !confirmed || !(state.guid || (guid && company))}
+        <button disabled={busy || !confirmed || (editable && !(guid && company))}
           onClick={() => void act('issue')}>Create daily pairing code</button>
       </> : <>
         <p>Device ID · <code>{state.generation}</code></p>
@@ -478,14 +495,26 @@ function DailyBooks({ business, csrf, onReview }: Access & { onReview: (data: Pr
           <p>Pairing expires {checked(state.expires)}. Revoke to replace an expired code.</p>
           {issued?.generation === state.generation && issued.code && <code>{issued.code}</code>}
         </> : <>
+          <p>Last device contact · {state.contact ? checked(state.contact) : 'Waiting for the device'}</p>
+          {state.observed && <p>Source checked · {checked(state.observed)}</p>}
           <p>Last upload · {state.received ? checked(state.received) : 'Waiting for first sync'}</p>
-          {state.received && Date.now() - Date.parse(state.received) > 86400000 &&
-            <p role="alert">Daily upload overdue. Check the Windows service and open company.</p>}
-          {state.pending && <>
+          {state.offline && <p role="alert">Device offline. Check the Windows service and connection.</p>}
+          {!state.pending && !state.rescan && !state.problem && !state.drift && state.trusted !== state.today &&
+            <p role="status">Waiting for today’s books. Follow-ups are paused until review.</p>}
+          {state.problem && <p role="alert">{state.problem === 'stale' ? 'The upload expired. Waiting for a new scan.' :
+            state.problem === 'drift' ? 'The source history or time changed. Check backups and the device clock, then restart the service.' :
+            state.problem === 'company' ? 'Open the paired company.' :
+            state.problem === 'offline' ? 'Check the local TallyPrime connection.' :
+            'Check the XML format, bill references, currency and credit terms.'} Follow-ups are paused. Request a fresh scan after fixing the source.</p>}
+          {state.rescan ? <p role="status">Full rescan requested. Follow-ups are paused until review.</p> :
+            <button className="secondary" disabled={busy} onClick={() => void act('rescan')}>Request full rescan</button>}
+          {state.pending && state.pending !== state.today && <p role="alert">This upload has expired. Request a fresh scan.</p>}
+          {!state.rescan && !state.problem && state.pending && state.pending === state.today && <>
             <p>Review the latest upload before resuming follow-ups. Verify buyer references against CSV openings.</p>
             <button disabled={busy} onClick={() => void act('preview')}>Review invoices for {date(state.pending)}</button>
           </>}
         </>}
+        <p>To switch to CSV, revoke the device and review a current export. No book change records a bank payment.</p>
         <button className="secondary" disabled={busy} onClick={() => void act('revoke')}>Revoke daily sync</button>
       </>}
     </>}

@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from os import environ
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
@@ -153,7 +154,7 @@ def test_operator_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def reconciliation(page: Any, origin: str, root: Path, code: str) -> None:
-    shots = root / "private" / "phase09"
+    shots = Path(environ.get("TWERZ_REVIEW_SHOTS", root / "private")) / "phase09"
     shots.mkdir(parents=True, exist_ok=True)
     page.set_viewport_size({"width": 360, "height": 800})
     page.goto(origin + "/account")
@@ -207,7 +208,7 @@ def reconciliation(page: Any, origin: str, root: Path, code: str) -> None:
 
 
 def journeys(page: Any, origin: str, root: Path) -> None:
-    shots = root / "private" / "phase06"
+    shots = Path(environ.get("TWERZ_REVIEW_SHOTS", root / "private")) / "phase06"
     shots.mkdir(parents=True, exist_ok=True)
 
     def fits(width: int) -> None:
@@ -243,7 +244,7 @@ def journeys(page: Any, origin: str, root: Path) -> None:
         page.get_by_text("Manage task").click()
         page.get_by_text("हिंदी").click()
         page.get_by_text("कल तक के लिए रोकें").wait_for()
-        summary = page.locator("article summary")
+        summary = page.locator('article summary[lang="hi"]')
         label = summary.inner_text()
         summary.evaluate("(el,text)=>el.innerText=text.repeat(8)", label)
         page.evaluate("document.body.style.zoom='2'")
@@ -278,7 +279,7 @@ def journeys(page: Any, origin: str, root: Path) -> None:
 
 
 def challan(page: Any, url: str, root: Path) -> None:
-    shots = root / "private" / "phase08"
+    shots = Path(environ.get("TWERZ_REVIEW_SHOTS", root / "private")) / "phase08"
     shots.mkdir(parents=True, exist_ok=True)
     sample = page.context.new_page()
     sample.set_content(
@@ -329,7 +330,7 @@ def challan(page: Any, url: str, root: Path) -> None:
 
 
 def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
-    shots = root / "private" / "phase07"
+    shots = Path(environ.get("TWERZ_REVIEW_SHOTS", root / "private")) / "phase07"
     shots.mkdir(parents=True, exist_ok=True)
     data = page.request.get(origin + "/api/v1/today").json()
     urls = {
@@ -382,11 +383,21 @@ def payments(page: Any, origin: str, days: list[int], root: Path) -> None:
     challan(page, urls["C"], root)
     page.goto(urls["C"])
     page.locator(".mail summary").click()
+    page.get_by_text("I checked today’s bank records", exact=True).click()
+    page.locator(".mail .record").get_by_text("bank_check", exact=True).wait_for()
     page.get_by_text("Enable simulated email", exact=True).click()
     page.locator(".mail legend").filter(has_text="enabled").wait_for()
     page.get_by_label("Fictional email").fill("accounts@example.test")
     page.get_by_text("Grant balance permission").click()
     page.locator(".mail .record").get_by_text("grant", exact=True).wait_for()
+    page.locator(".mail select[name=mode]").select_option("shadow")
+    page.get_by_text("Save schedule", exact=True).click()
+    week = page.get_by_label("Seven day preview")
+    week.wait_for()
+    assert week.locator(".record").count() == 7
+    assert page.evaluate("document.documentElement.scrollWidth") <= 360
+    page.get_by_text("Stop schedule", exact=True).click()
+    week.wait_for(state="hidden")
     page.get_by_label("Courtesy line").fill("Pay 500 now")
     page.get_by_text("Preview exact email").click()
     page.locator(".mail [role=alert]").wait_for()

@@ -103,7 +103,7 @@ function Row({ item, data, business, csrf, reload, hindi, detail }: RowProps) {
         <span className="initials" aria-hidden="true">{item.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('')}</span>
         <div><h2>{item.name}</h2>
           <small>{item.company} · {bill.bill}{bills.length > 1 && ` +${bills.length - 1}`}</small>
-          <small>{import.meta.env.MODE === 'case-fixture' && !item.assignee && business.role !== 'viewer'
+          <small>{!item.assignee && business.role !== 'viewer'
             ? tr('Owner', 'मालिक') : member(item.assignee)}</small>
         </div>
       </div>
@@ -118,10 +118,10 @@ function Row({ item, data, business, csrf, reload, hindi, detail }: RowProps) {
       </div>
     </div>
     <div className="task-footer">
-      <small className="source">CSV · {date(bill.as_of)} <span>{tr('Checked', 'जाँच')} {checked(bill.checked)}</span></small>
+      <small className="source">{tr('Books', 'बही')} · {date(bill.as_of)} <span>{tr('Checked', 'जाँच')} {checked(bill.checked)}</span></small>
       {!detail && <Link aria-label={history + ' · ' + item.name} state={{ fromToday: true }} to={'/buyers/' + item.id}><History size={15} />{history}</Link>}
     </div>
-    {import.meta.env.MODE === 'case-fixture' && business.role !== 'viewer' &&
+    {business.role !== 'viewer' &&
       <CaseReview item={item} data={data} csrf={csrf} hindi={hindi} />}
     {business.role !== 'viewer' && <details>
       <summary lang={hindi ? 'hi' : 'en'}>{tr('Manage task', 'काम प्रबंधित करें')}</summary>
@@ -207,8 +207,8 @@ export function Today(props: Props & Partial<DirectoryProps> & { filter?: Filter
   const tr = (en: string, hi: string) => hindi ? hi : en
   const all = data?.buyers ?? []
   const active = all.filter(b => b.task.priority < 8)
-  const queryText = buyer ? '' : lookup.trim().toLocaleLowerCase()
-  const matches = (value: string) => value.toLocaleLowerCase().includes(queryText)
+  const queryText = buyer ? '' : lookup.trim().normalize().toLocaleLowerCase()
+  const matches = (value: string) => value.normalize().toLocaleLowerCase().includes(queryText)
   const rows = buyer ? all.filter(b => b.id === buyer)
     : queryText ? all.filter(b => matches(b.name) || b.bills.some(bill => matches(bill.bill)))
     : show ? all : active.slice(0, 3)
@@ -252,10 +252,10 @@ export function Today(props: Props & Partial<DirectoryProps> & { filter?: Filter
               <Search size={16} />
               <input type="search" aria-label={tr('Find a buyer or invoice', 'खरीदार या बिल खोजें')} value={lookup}
                 placeholder={hindi ? 'खरीदार या बिल खोजें' : 'Find buyer or invoice'} onChange={event => setLookup(event.target.value)} />
-              {lookup && <button aria-label="Clear search" onClick={() => setLookup('')}><X size={16} /></button>}
+              {lookup && <button aria-label={tr('Clear search', 'खोज हटाएँ')} onClick={() => setLookup('')}><X size={16} /></button>}
             </div>
           </div>}
-          {!rows.length && <p className="empty-queue">{queryText ? 'No matching buyers or invoices.' : tr('No reviews due today.', 'आज कोई समीक्षा बाकी नहीं है।')}</p>}
+          {!rows.length && <p className="empty-queue">{queryText ? tr('No matching buyers or invoices.', 'कोई खरीदार या बिल नहीं मिला।') : tr('No reviews due today.', 'आज कोई समीक्षा बाकी नहीं है।')}</p>}
           {rows.map(item => <Row key={[item.id, item.version, buyer, props.business.role].join(':')} {...props} data={data}
             item={item} detail={!!buyer} reload={reload} hindi={hindi} />)}
           {!buyer && !queryText && !show && active.length > 3 &&

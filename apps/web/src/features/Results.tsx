@@ -11,6 +11,7 @@ const endpoint = '/api/v1/results'
 const money = (v: string) => v.startsWith('-') ? '−' + rupees(v.slice(1)) : rupees(v)
 
 export function Results({ bid, csrf, locked }: { bid: string, csrf: string, locked?: boolean }) {
+  const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -83,11 +84,17 @@ export function Results({ bid, csrf, locked }: { bid: string, csrf: string, lock
   const weekly = data.rows.filter(x => x.week !== '0' || x.cleared_this_week ||
     (x.promise && x.promise >= data.monday && x.promise <= data.day))
   const groups = new Map([
-    ['All', data.rows], ['Still owed', data.rows.filter(x => x.principal !== '0')],
+    ['All', data.rows],
+    ['Promises due', data.rows.filter(x => x.promise && x.promise <= data.day && x.shortfall !== '0')],
+    ['Missed promises', data.rows.filter(x => x.missed !== '0')],
+    ['Still owed', data.rows.filter(x => x.principal !== '0')],
     ['Verified cash', data.rows.filter(x => x.cash !== '0')], ['Held', data.rows.filter(x => x.held)],
   ])
   const selected = t ? filter : 'All'
-  const rows = groups.get(selected) ?? []
+  const needle = search.trim().normalize().toLocaleLowerCase()
+  const rows = (groups.get(selected) ?? []).filter(x =>
+    [x.bill, x.buyer, x.company].some(value => (value ?? '').normalize().toLocaleLowerCase().includes(needle)))
+  function show(group: string) { setFilter(group); setSearch('') }
   const ledger = (invoice: string) => '/invoices/' + invoice
   return <div className="results">
     <div className="report-line">
@@ -100,16 +107,16 @@ export function Results({ bid, csrf, locked }: { bid: string, csrf: string, lock
     {!data.rows.length ? <p>No invoices yet. <Link to="/imports">Import books</Link></p> : !t ?
       <p className="notice">Totals hidden. Refresh stale or conflicting invoices in <Link to="/imports">Imports</Link>.</p> : <>
       <div className="report-totals">
-        <a href="#contributors" onClick={() => setFilter('Still owed')}>Still owed<strong>{money(t.principal)}</strong></a>
-        <a href="#contributors" onClick={() => setFilter('Verified cash')}>Verified cash, net<strong>{money(t.cash)}</strong></a>
+        <a href="#contributors" onClick={() => show('Still owed')}>Still owed<strong>{money(t.principal)}</strong></a>
+        <a href="#contributors" onClick={() => show('Verified cash')}>Verified cash, net<strong>{money(t.cash)}</strong></a>
         <Link to="/bank">Unique bank credits<strong>{money(t.gross)}</strong></Link>
         <Link to="/bank">Unmatched credits<strong>{money(t.unresolved)}</strong></Link>
       </div>
       <p>Verified cash counts approved principal allocations less reversals. Claims, promises and interest are excluded.</p>
       <div className="report-notes">
-        <a href="#contributors" onClick={() => setFilter('Held')}>Held within open principal <b>{money(t.held)}</b></a>
-        <span>Due on promises through today <b>{money(t.due)}</b></span>
-        <span>Missed at due date <b>{money(t.missed)}</b></span>
+        <a href="#contributors" onClick={() => show('Held')}>Held within open principal <b>{money(t.held)}</b></a>
+        <a href="#contributors" onClick={() => show('Promises due')}>Due on promises through today <b>{money(t.due)}</b></a>
+        <a href="#contributors" onClick={() => show('Missed promises')}>Missed at due date <b>{money(t.missed)}</b></a>
       </div>
       <p>Promise amounts can overlap with balances. Unique credits come from bank files. Unmatched credits can include <Link to="/bank" state={{ manual: true }}>manual entries</Link>.</p>
     </>}
@@ -120,7 +127,9 @@ export function Results({ bid, csrf, locked }: { bid: string, csrf: string, lock
           {Array.from(groups.keys(), name => <option key={name} value={name}>{name === 'All' ? 'All invoices' : name}</option>)}
         </select>}
       </div>
-      {!rows.length && <p>No matching invoices.</p>}
+      <label>Find an invoice, buyer or company<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
+      <p role="status">{rows.length ? rows.length+' of '+data.rows.length+' invoices' : 'No matching invoices.'}
+        {(search || selected !== 'All') && <button className="secondary" onClick={() => show('All')}>Clear filters</button>}</p>
       {rows.map(x => <details key={x.invoice}>
         <summary><span>{x.bill} · {x.buyer}
           <small>{x.company} · Due {date(x.due)} {x.held && '· Held'}</small></span>
@@ -133,7 +142,7 @@ export function Results({ bid, csrf, locked }: { bid: string, csrf: string, lock
         {x.group === 'Opening overdue' && <p>Opening {money(x.opening)} · Recovered {money(x.recovered)}</p>}
         <p>Buyer’s next step · <Link to={ledger(x.task.invoice)}>{x.task.action} — {x.task.reason}</Link></p>
         <div className="report-line"><Link to={ledger(x.invoice)}>View ledger and proof</Link>
-          <button disabled={busy || locked} onClick={() => submit(data, x.invoice)}>Export case</button></div>
+          <button disabled={busy} onClick={() => submit(data, x.invoice)}>Export case</button></div>
       </details>)}
     </section>}
     {!!data.packages.length && <section aria-label="Private exports">
@@ -145,7 +154,7 @@ export function Results({ bid, csrf, locked }: { bid: string, csrf: string, lock
           {p.state === 'queued' && <small role="status">Preparing ZIP…</small>}
           {p.expires && p.state === 'ready' && <small>Expires {checked(p.expires)}</small>}
           {p.state !== 'ready' && p.state !== 'queued' && <small>Unavailable. Request a new export from the invoice.</small>}</span>
-        {p.state === 'ready' && <button disabled={busy || locked} onClick={() => download(p.id)}>Download ZIP</button>}
+        {p.state === 'ready' && <button disabled={busy} onClick={() => download(p.id)}>Download ZIP</button>}
       </div>)}
     </section>}
     {t && <>
@@ -184,7 +193,7 @@ export function Results({ bid, csrf, locked }: { bid: string, csrf: string, lock
         <details open={enrolled}>
           <summary>Download pilot report</summary>
           <p>For enrolled businesses only. Refresh books before downloading the pseudonymous founder summary. Historical comparison is unknown in this view.</p>
-          <button className="secondary" disabled={busy || locked} onClick={exportPilot}>Download pilot summary</button>
+          <button className="secondary" disabled={busy} onClick={exportPilot}>Download pilot summary</button>
         </details>
       </section>
     </>}

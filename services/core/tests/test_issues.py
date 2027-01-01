@@ -311,6 +311,7 @@ def test_challan_hold_release(
 
     # A new buyer dispute invalidates the previously checked attachment.
     mail("policy", enabled=True)
+    mail("bank_check")
     address = "proof@example.test"
     mail("grant", address=address)
     mail("grant", address=address, purpose="documents")

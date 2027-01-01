@@ -12,12 +12,18 @@ const versions = ['Opening balances', 'Reported payment', 'Cancellation and miss
 const labels = { new: 'Added', unchanged: 'Unchanged', difference: 'Changed', missing: 'Missing', duplicate: 'Duplicate' }
 
 function Summary({ report }: { report: Report }) {
-  const buyers = new Set([...report.rows.map(r => r.facts.buyer), ...report.conflicts.map(c => c.buyer)])
   return <>
     <h3>{report.company} · {date(report.as_of)}</h3>
     <p>{report.source} · {checked(report.observed)} · {report.pages} verified pages</p>
     <p>Valid source rows · {rupees(report.file_total)}<br />
       Tracked after confirmation · {rupees(report.tracked_total)}</p>
+    <BillComparison report={report} />
+  </>
+}
+
+export function BillComparison({ report }: { report: Pick<Report, 'rows' | 'cancelled' | 'conflicts' | 'csv_overlap'> }) {
+  const buyers = new Set([...report.rows.map(r => r.facts.buyer), ...report.conflicts.map(c => c.buyer)])
+  return <>
     {[null, ...buyers].map(buyer => {
       const rows = report.rows.filter(r => !buyer || r.facts.buyer === buyer)
       const issues = report.conflicts.filter(c => !buyer || c.buyer === buyer)

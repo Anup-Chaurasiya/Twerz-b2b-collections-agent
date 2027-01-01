@@ -20,3 +20,9 @@
 .setup-list { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin:16px 0; padding:16px 0; border-block:1px solid var(--line); }
 .setup-list ul { width:100%; display:flex; flex-wrap:wrap; gap:12px 24px; padding:0; margin:0; list-style:none; }
 .setup-list button, .setup-list a { color:var(--green); background:none; padding:0; border:0; text-decoration:underline; text-underline-offset:3px; cursor:pointer; font:inherit; }
+.plan-action { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.requests .plan-action summary { color: var(--green); cursor: pointer; font-weight: 600; padding: 12px 0; }
+.requests .plan-action :is(input,button,details,form) { min-width: 0; max-width: 100%; white-space: normal; }
+.requests .plan-action input { width: 100%; padding: 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px; }
+.requests .plan-action :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.requests .plan-action button { height: auto; min-height: 44px; padding-block: 10px; }

@@ -24,8 +24,16 @@ def enabled() -> bool:
 
 
 def validate(env: str) -> None:
+    backend = os.getenv("TWERZ_OBJECT_BACKEND", "s3")
+    if backend not in ("s3", "r2"):
+        raise ValueError("Unknown storage backend")
     if env in ("production", "staging"):
         url = urlsplit(os.getenv("TWERZ_OBJECT_ENDPOINT", ""))
+        if backend == "r2" and not re.fullmatch(
+            r"[a-f0-9]{32}(?:\.(?:eu|fedramp))?\.r2\.cloudflarestorage\.com",
+            url.netloc,
+        ):
+            raise ValueError("A private R2 endpoint is required")
         if (
             url.scheme != "https"
             or not url.hostname
@@ -77,8 +85,12 @@ def put(b: UUID, kind: str, item: UUID, data: bytes) -> bytes:
             Bucket=os.environ["TWERZ_BUCKET"],
             Key=key(b, kind, ref),
             Body=data,
-            ServerSideEncryption="AES256",
             IfNoneMatch="*",
+            **(
+                {}
+                if os.getenv("TWERZ_OBJECT_BACKEND") == "r2"
+                else {"ServerSideEncryption": "AES256"}
+            ),
         )
     except ClientError as error:
         if (

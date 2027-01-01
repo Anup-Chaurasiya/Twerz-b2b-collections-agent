@@ -1,12 +1,12 @@
 # Owner registration and trial access
 
-See [Phase 4 private administration](ADMIN.md) for current staff setup, verification and migration to 0021. [Phase 3](ONBOARDING.md) covers the owner journey.
+See [Phase 4 private administration](ADMIN.md) for current staff setup, verification and migration to 0028. [Phase 3](ONBOARDING.md) covers the owner journey.
 
 ### Local and managed login
 
 The old screenshots predate removal of the fictional dashboard. The normal login page requires managed identity. With local identity explicitly enabled, use /login?local=1 for the test picker or /signup?local=1 with signup enabled. Use synthetic records only. A new workspace opens with import guidance and a blank template. Full policy documents remain a release dependency.
 
-The email form posts to the same-origin login route. The server forwards the address as an OIDC login_hint in the managed authorization URL. Treat that URL as sensitive and exclude it from logs and analytics. The provider may prompt again. Verify the hint, code delivery, cancellation and recovery with the test issuer before rollout. The hint does not grant access. No new migration or configuration is needed for this change. Release the API before the web build. To roll back this design, restore the previous web build first, then the matching API if needed.
+Work email uses same-origin POSTs to `/api/v1/email/start` and `/api/v1/email/verify`. Google uses `/api/v1/login` and `/api/v1/auth/google/callback`. Both require Twerz MFA. Each method has a separate account key. Return with the original method. Keep addresses, callback queries and credentials out of logs.
 
 ## Local checks
 
@@ -27,14 +27,14 @@ npm run lint
 npm run build
 npm test -- --maxWorkers=3
 Set-Location ../../services/core
-$env:TWERZ_WELCOME_SHOTS = (Resolve-Path ../../docs/redesign/signup).Path
+$env:TWERZ_REVIEW_SHOTS = Join-Path $env:TEMP 'twerz-review'
 $env:PYTHONPATH = (Resolve-Path tests).Path
 uv run --locked --with playwright==1.56.0 pytest -q --tb=short ../../apps/web/browser_signup.py
 ```
 
 ## Direct sign-in
 
-Follow the [current Google setup and transfer guide](AUTH-SETUP.md) for 0023.
+Follow the [current Google setup and transfer guide](AUTH-SETUP.md) at head 0028.
 
 ## Administration and data protection
 
@@ -46,7 +46,7 @@ Review the business ID, choose a 14-day trial approval, extend a trial to a cust
 
 ## Historical migration and rollback for 0017 only
 
-For the current release follow [0021](ADMIN.md).
+For the current release follow [the release guide](../../../infra/RELEASE.md).
 
 Back up and verify restoration before rollout. Confirm managed factor claims first. Stop old writers and workers, run `uv run --directory services/core --locked alembic upgrade head` against the approved database and verify revision 0017. The migration invalidates old MFA sessions because they lack factor evidence. Start matching API, web and worker versions together. Confirm registration, selection, expiry, audit and support in an isolated environment.
 

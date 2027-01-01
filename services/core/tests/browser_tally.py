@@ -218,6 +218,11 @@ def test_tally_browser(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
                 page.get_by_text("Confirmed import", exact=True).wait_for()
                 page.goto(origin + "/imports")
                 page.get_by_text("TallyPrime daily sync", exact=True).click()
+                daily.get_by_text("Last trusted books · 22 Dec", exact=False).wait_for()
+                daily.get_by_text("Request full rescan").click()
+                daily.get_by_text("Full rescan requested", exact=False).wait_for()
+                page.set_viewport_size({"width": 360, "height": 800})
+                assert page.evaluate("document.documentElement.scrollWidth") <= 360
                 daily.get_by_text("Revoke daily sync").click()
                 daily.get_by_text("Create daily pairing code").wait_for()
             browser.close()

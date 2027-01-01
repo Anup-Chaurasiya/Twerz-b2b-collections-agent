@@ -1,0 +1,88 @@
+name: twerz-production
+x-common: &common
+  image: ${CORE_IMAGE:?immutable core image required}
+  read_only: true
+  user: "65532:65532"
+  tmpfs: [/tmp:size=256m,mode=1777]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  volumes:
+    - "${CONFIG_DIR:?}/db-ca.pem:/run/tls/db-ca.pem:ro"
+  logging:
+    driver: local
+x-db: &db
+  TWERZ_ENV: production
+  TWERZ_DB_NAME: twerz_production
+  TWERZ_DB_HOST: ${DB_HOST:?direct PostgreSQL host required}
+  TWERZ_DB_PORT: "5432"
+  TWERZ_INTEGRATIONS: "false"
+  LANGSMITH_TRACING: "false"
+x-storage: &storage
+  <<: *db
+  TWERZ_OBJECT_BACKEND: ${OBJECT_BACKEND:-r2}
+  TWERZ_OBJECT_ENDPOINT: ${OBJECT_ENDPOINT:?}
+  TWERZ_BUCKET: ${BUCKET:?}
+  TWERZ_REGION: ${REGION:-auto}
+  TWERZ_REVIEW_TENANTS: "${REVIEW_TENANTS-}"
+  TWERZ_RESULTS_TENANTS: "${RESULTS_TENANTS-}"
+  TWERZ_WAKE_DIR: /run/activity
+services:
+  migrate:
+    <<: *common
+    profiles: [maintenance]
+    environment:
+      <<: *db
+      TWERZ_DB_PASSWORD: ${MIGRATION_PASSWORD:?}
+    command: [sh, -ec, "alembic upgrade head && alembic current --check-heads"]
+  api:
+    <<: *common
+    restart: unless-stopped
+    ports: ["127.0.0.1:18000:8000"]
+    volumes:
+      - "${CONFIG_DIR:?}/db-ca.pem:/run/tls/db-ca.pem:ro"
+      - "${CONFIG_DIR:?}/activity:/run/activity"
+    environment:
+      <<: *storage
+      TWERZ_ORIGIN: ${ORIGIN:?}
+      TWERZ_ISSUER: https://accounts.google.com
+      TWERZ_CLIENT_ID: ${CLIENT_ID:?}
+      TWERZ_CLIENT_SECRET: ${CLIENT_SECRET:?}
+      TWERZ_FACTOR_KEY: ${FACTOR_KEY:?}
+      TWERZ_RUNTIME_PASSWORD: ${RUNTIME_PASSWORD:?}
+      TWERZ_IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:?}
+      TWERZ_OBJECT_KEY: ${API_KEY:?}
+      TWERZ_OBJECT_SECRET: ${API_SECRET:?}
+      TWERZ_PUBLIC_SIGNUP: "false"
+      TWERZ_LOCAL_IDENTITY: "false"
+      TWERZ_SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+      TWERZ_EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      TWERZ_SMTP_HOST: ${SMTP_HOST:-}
+      TWERZ_SMTP_PORT: "465"
+      TWERZ_SMTP_USERNAME: ${SMTP_USERNAME:-}
+      TWERZ_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      TWERZ_SMTP_SENDER: ${SMTP_SENDER:-}
+    healthcheck:
+      test: [CMD,python,-c,"import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/live',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+  scanner:
+    image: ${SCAN_IMAGE:?immutable scanner image required}
+    network_mode: service:api
+    restart: unless-stopped
+    volumes:
+      - "${CONFIG_DIR:?}/definitions:/var/lib/clamav:ro"
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+  worker:
+    <<: *common
+    restart: unless-stopped
+    stop_grace_period: 45s
+    volumes:
+      - "${CONFIG_DIR:?}/db-ca.pem:/run/tls/db-ca.pem:ro"
+      - "${CONFIG_DIR:?}/activity:/run/activity:ro"
+    environment:
+      <<: *storage
+      TWERZ_WORKER_PASSWORD: ${WORKER_PASSWORD:?}
+      TWERZ_OBJECT_KEY: ${WORKER_KEY:?}
+      TWERZ_OBJECT_SECRET: ${WORKER_SECRET:?}
+    command: [python,-m,twerz.worker]

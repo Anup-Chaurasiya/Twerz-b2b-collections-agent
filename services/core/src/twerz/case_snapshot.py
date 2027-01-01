@@ -31,10 +31,11 @@ class CaseKey:
     buyer: UUID
     invoice: UUID
     version: str
+    safety: str = ""
 
 
 @dataclass(frozen=True)
-class Source:
+class CaseSource:
     kind: Literal["document", "reply"]
     id: UUID
     version: int
@@ -42,7 +43,7 @@ class Source:
 
 @dataclass(frozen=True)
 class Citation:
-    source: Source
+    source: CaseSource
     page: int | None = None
     span: tuple[int, int] | None = None
 
@@ -85,6 +86,7 @@ class Snapshot:
     reason: str
     evidence: tuple[Citation, ...]
     override: Literal["ask_person", "dismiss"]
+    contact_blocks: tuple[str, ...] = ()
     schema: Literal["today.v1"] = "today.v1"
 
 
@@ -118,7 +120,7 @@ def _action(task: Task, bill: BillView, day: date) -> tuple[Action, str]:
 
 def suggest(
     queue: Queue,
-    allowed: Mapping[CaseKey, AbstractSet[Source]] | None = None,
+    allowed: Mapping[CaseKey, AbstractSet[CaseSource]] | None = None,
     references: Mapping[CaseKey, Sequence[Citation]] | None = None,
     *,
     cutoff: Mapping[CaseKey, int] | None = None,

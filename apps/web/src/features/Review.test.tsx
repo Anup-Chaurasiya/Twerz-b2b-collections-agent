@@ -54,3 +54,15 @@ it('keeps conflicting findings beside the source and requires a manual amount', 
   screen.getByText('Original reply')
   expect(post).toHaveBeenCalledOnce()
 })
+
+it('keeps an edited greeting visible and clears the draft on language change', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ mode:'local', greeting:'Hello team,', body:'Please check ₹42.05.' })))
+  render(<Review enabled csrf="test" info={info} reload={vi.fn()} />)
+  fireEvent.click(screen.getByText('Preview balance wording'))
+  const greeting = await screen.findByLabelText('Suggested greeting')
+  fireEvent.change(greeting, {target:{ value:'Dear team,' }})
+  screen.getByDisplayValue('Dear team,')
+  screen.getByText('Please check ₹42.05.')
+  fireEvent.change(screen.getByLabelText('Draft language'), {target:{ value:'hi' }})
+  expect(screen.queryByText('Please check ₹42.05.')).toBeNull()
+})

@@ -29,6 +29,7 @@ function start(path: string, ...answers: (object | number)[]) {
         <Route path="/admin" element={<Access />} />
         <Route path="/signup" element={<Access />} />
         <Route path="/login" element={<Access />} />
+        <Route path="/join" element={<Access />} />
         <Route path="/" element={<Access />} />
         <Route path="/today" element={<Access today />} />
         <Route path="/account" element={<Access account />} />
@@ -54,6 +55,39 @@ it('keeps login disabled until the server enables a provider', async () => {
   fireEvent.click(screen.getByText('Retry'))
   await screen.findByText(/Sign-in is disabled/)
   expect(screen.queryByText(/Continue/)).toBeNull()
+})
+
+it('lets a verified invitee reach redemption when registration is enabled', async () => {
+  start('/signup', {choices: [], csrf:'verified', signup:true, strong:true})
+  fireEvent.click(await screen.findByText('Have an invitation?'))
+  await screen.findByLabelText('Invitation code')
+  fireEvent.click(screen.getByLabelText(/setting up a new business/))
+  await screen.findByLabelText('Business name')
+})
+
+it('recovers a lost join redirect after cancelled consent', async () => {
+  rememberLogin('/join','')
+  start('/?auth=cancelled', {...anonymous,signup:true})
+  await screen.findByText('Join your team')
+  expect(screen.getByRole('alert').textContent).toMatch(/didn’t finish/)
+})
+
+it('checks access again when the business review session expires', async () => {
+  start('/signup', {choices:[],csrf:'verified',signup:true,strong:true},401,anonymous)
+  fireEvent.change(await screen.findByLabelText('Business name'),{target:{value:'Test'}})
+  fireEvent.click(screen.getByText('Review details'))
+  await screen.findByText('Sign in')
+})
+
+it('preserves a returning customer’s business when they started at signup', async () => {
+  const owner = {...active, signup:true,strong:true,choices:[one],selected:null}
+  start('/signup', {...anonymous,csrf:'pending',signup:true,factor:'totp'},
+    {action:'code'},{action:'done'},owner,200,{...owner,selected:'a'},empty)
+  fireEvent.click(await screen.findByText('Use authenticator app'))
+  const field = await screen.findByLabelText<HTMLInputElement>('Authenticator code')
+  fireEvent.change(field,{target:{value:'123456'}})
+  fireEvent.submit(field.form!)
+  await screen.findByText('No invoices yet')
 })
 
 it('hides unavailable provider actions and the fictional dashboard on local login', async () => {

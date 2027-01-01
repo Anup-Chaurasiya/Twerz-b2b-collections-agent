@@ -85,6 +85,8 @@ class Business(BaseModel):
 
 
 class Profile(BaseModel):
+    recovery_reference: str = ""
+    recovering: bool = False
     factor: Literal["setup", "passkey", "totp"] | None = None
     signup: bool = False
     email_enabled: bool = False
@@ -128,6 +130,19 @@ def session(c: Connection, r: Request, write: bool = True) -> Profile:
     if write and r.headers.get("x-csrf-token") != csrf:
         raise HTTPException(403, "Refresh before continuing")
     account = c.execute(text("select * from account_info()")).one()
+    if account.platform:
+        # A pre-0028 invitation may have left a staff session in a workspace.
+        # Require a fresh staff login before serving any tenant data.
+        if row.selected:
+            raise HTTPException(401, "Sign in again")
+        return Profile(
+            local=False,
+            managed=False,
+            strong=account.strong,
+            platform=True,
+            support_email=r.app.state.support_email,
+            csrf=csrf,
+        )
     terms = {t.business: t for t in c.execute(text("select * from terms_for_member()"))}
     choices = [
         Business(
@@ -138,7 +153,7 @@ def session(c: Connection, r: Request, write: bool = True) -> Profile:
             access_until=terms[item["bid"]].ends if item["bid"] in terms else None,
             results_enabled=objects.allowed(item["bid"]),
             review_enabled=objects.allowed(item["bid"], "REVIEW"),
-            simulated_mail=not r.app.state.deployed,
+            simulated_mail=r.app.state.issuer == "local-fixture",
             daily_xml=r.app.state.daily_xml,
             tally_fixture=r.app.state.issuer == "local-fixture",
         )
@@ -149,8 +164,12 @@ def session(c: Connection, r: Request, write: bool = True) -> Profile:
             write
             and row.selected in terms
             and terms[row.selected].status in ("expired", "pending")
+            and getattr(r.scope.get("route"), "path", "") != "/api/v1/results/exports/{package}/ticket"
             and r.url.path
             not in (
+                "/api/v1/billing",
+                "/api/v1/results/exports",
+                "/api/v1/results/exports/download",
                 "/api/v1/logout",
                 "/api/v1/select",
                 "/api/v1/register",
@@ -289,7 +308,9 @@ def routes(app: FastAPI, engine: Engine, s: Settings) -> None:
         ):
             response = RedirectResponse("/login?auth=retry", 303)
             cookie(response, FLOW, "", 0)
-        if response.status_code == 401:
+        # Only a session probe can retire a stale cookie. A delayed response
+        # to a duplicate write must not erase a freshly rotated login.
+        if response.status_code == 401 and r.url.path == "/api/v1/session":
             cookie(response, COOKIE, "", 0)
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -329,7 +350,9 @@ def routes(app: FastAPI, engine: Engine, s: Settings) -> None:
     @app.get(callback_path)
     def callback(r: Request, code: str = "", state: str = "") -> RedirectResponse:
         if not state:
-            return RedirectResponse("/?auth=cancelled", 303)
+            cancelled = RedirectResponse("/?auth=cancelled", 303)
+            cookie(cancelled, FLOW, "", 0)
+            return cancelled
         with identity_db.begin() as c:
             flow = c.execute(
                 text("select * from finish_login(:state,:binding)"),
@@ -377,7 +400,14 @@ def routes(app: FastAPI, engine: Engine, s: Settings) -> None:
                         signup=s.public_signup,
                         support_email=s.support_email,
                         csrf=digest("factor:" + pending),
-                        factor=row.enrolled or "setup",
+                        factor="setup" if row.recovering else row.enrolled or "setup",
+                        recovering=row.recovering,
+                        recovery_reference=digest(row.binding)[:24]
+                        if row.enrolled
+                        and row.issuer == s.issuer
+                        and not s.legacy_proof
+                        and not row.recovering
+                        else "",
                     )
         if not r.cookies.get(COOKIE):
             return Profile(
@@ -394,7 +424,8 @@ def routes(app: FastAPI, engine: Engine, s: Settings) -> None:
     @app.post("/api/v1/register/review")
     def review_registration(r: Request, body: Registration) -> RegistrationReview:
         with engine.begin() as c:
-            if not s.public_signup or not session(c, r).strong:
+            p = session(c, r)
+            if not s.public_signup or not p.strong or p.platform:
                 raise HTTPException(403, "Verify owner access")
             row = (
                 c.execute(
@@ -412,7 +443,7 @@ def routes(app: FastAPI, engine: Engine, s: Settings) -> None:
             raise HTTPException(403, "Registration disabled")
         with engine.begin() as c:
             p = session(c, r)
-            if not p.strong:
+            if not p.strong or p.platform:
                 raise HTTPException(403, "Verify with a passkey or authenticator first")
             bid = c.scalar(
                 text(
@@ -438,7 +469,8 @@ def routes(app: FastAPI, engine: Engine, s: Settings) -> None:
     @app.post("/api/v1/accept")
     def accept(r: Request, response: Response, body: Join) -> None:
         with engine.begin() as c:
-            session(c, r)
+            if session(c, r).platform:
+                raise HTTPException(403, "Use a customer account")
             bid = c.scalar(
                 text("select redeem(:code,:company,:lang)"),
                 {

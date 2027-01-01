@@ -5,11 +5,12 @@ type Review = components['schemas']['RegistrationReview']
 type Props = {
   csrf: string
   busy: boolean
+  refresh: () => Promise<void>
   open: (bid: string) => void
   create: (details: Record<string,string>, confirmed: string[]) => Promise<void>
 }
 
-export function Setup({csrf, busy, open, create}: Props) {
+export function Setup({csrf, busy, refresh, open, create}: Props) {
   const [company, setCompany] = useState('')
   const [language, setLanguage] = useState('English')
   const [review, setReview] = useState<Review>()
@@ -20,13 +21,16 @@ export function Setup({csrf, busy, open, create}: Props) {
 
   async function check(event: FormEvent) {
     event.preventDefault()
+    if (checking || busy) return
     setChecking(true)
     setError('')
     try {
       const response = await fetch('/api/v1/register/review', {
         method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+        signal:AbortSignal.timeout(15000),
         body:JSON.stringify(details),
       })
+      if (response.status === 401 || response.status === 403) await refresh()
       if (!response.ok) throw new Error()
       setReview(await response.json())
     } catch {

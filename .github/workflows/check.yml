@@ -21,6 +21,14 @@ jobs:
       - run: docker compose --env-file .env -f infra/compose.yaml run --build --rm migrate
       - run: uv run --no-project --python 3.12.16 scripts/verify.py
       - run: uv run --directory services/core --locked --with playwright==1.56.0 pytest -q tests/browser_imports.py
+      - name: Synthetic customer and staff sign-in
+        working-directory: services/core
+        env:
+          PYTHONPATH: tests
+        run: |
+          for flow in security signup admin; do
+            uv run --locked --with playwright==1.56.0 pytest -q --tb=no --show-capture=no "../../apps/web/browser_${flow}.py"
+          done
       - name: Restore and populated upgrades
         run: |
           sudo apt-get update

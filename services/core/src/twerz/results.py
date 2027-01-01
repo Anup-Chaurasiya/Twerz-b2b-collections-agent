@@ -282,7 +282,7 @@ def capture(c: Connection, b: UUID, i: UUID, now: datetime) -> str:
     proof_index = {}
     verified = {e.document for e in events if e.action == "preview"}
     unverified = [
-        f"originals/{e.request_id}.png"
+        f"originals/{e.request_id}.{e.format}"
         for e in events
         if e.action == "attach" and e.request_id not in verified
     ]
@@ -292,7 +292,7 @@ def capture(c: Connection, b: UUID, i: UUID, now: datetime) -> str:
         ("PO mismatch", "purchase order"),
     ]:
         refs = [
-            f"originals/{e.request_id}.png"
+            f"originals/{e.request_id}.{e.format}"
             for case in info.issues
             if case.first.reason == reason
             for e in case.events
@@ -341,7 +341,10 @@ def safe_cell(value: str) -> str:
 def archive(payload: dict[str, Any], originals: dict[UUID, bytes]) -> bytes:
     if set(map(str, originals)) != set(payload["documents"]):
         raise ValueError("Missing stored bytes")
-    files = {f"originals/{key}.png": data for key, data in originals.items()}
+    files = {
+        f"originals/{key}.{'pdf' if data.startswith(b'%PDF-') else 'png'}": data
+        for key, data in originals.items()
+    }
     bill = payload["invoice"]["current"]
     buf = StringIO()
     writer = csv.writer(buf, quoting=csv.QUOTE_ALL)

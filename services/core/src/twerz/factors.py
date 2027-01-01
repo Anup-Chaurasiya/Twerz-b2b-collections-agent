@@ -46,17 +46,24 @@ def lookup(
     c.execute(text("select set_config('app.binding',:b,true)"), {"b": digest(raw)})
     return c.execute(
         text("""
-        select *, blocked_until>clock_timestamp() as blocked from login_factors
-        where (issuer=:i or (:migration and bound_transfer(:b))) and binding=:b and expires>clock_timestamp() for update
+        with locked as materialized (
+          select * from login_factors
+          where (issuer=:i or (:migration and bound_transfer(:b))) and binding=:b
+            and expires>clock_timestamp() for update
+        )
+        select *, blocked_until>clock_timestamp() as blocked,
+          case when enrolled is not null then recovery_approved(false) else false end as recovering
+          from locked
     """),
         {"i": issuer, "b": digest(raw), "migration": migration},
     ).first()
 
 
 def prepare(row: Row[Any], method: str, rp: str) -> tuple[Step, dict[str, str]]:
-    pending = {"method": method}
+    pending = {"method": method, "recovery": str(row.recovering)}
+    enrolled = row.enrolled and not row.recovering
     if method == "totp":
-        if row.enrolled:
+        if enrolled:
             return Step(action="code"), pending
         secret = pyotp.random_base32()
         uri = pyotp.TOTP(secret).provisioning_uri(row.address, issuer_name="Twerz")
@@ -64,7 +71,7 @@ def prepare(row: Row[Any], method: str, rp: str) -> tuple[Step, dict[str, str]]:
         return Step(
             action="code", secret=secret, qr=segno.make_qr(uri).png_data_uri(scale=5)
         ), pending
-    if not row.enrolled:
+    if not enrolled:
         creation = wa.generate_registration_options(
             rp_id=rp,
             rp_name="Twerz",
@@ -101,20 +108,27 @@ def verify(
     row: Row[Any], body: Proof, box: Fernet, rp: str, origin: str
 ) -> tuple[Step, dict[str, str]] | tuple[str, str | None, int]:
     pending = json.loads(box.decrypt(row.pending, ttl=300))
-    if pending["handle"] != str(row.handle) or pending["binding"] != row.binding:
+    if (
+        pending["handle"] != str(row.handle)
+        or pending["binding"] != row.binding
+        or pending.get("recovery", "False") != str(row.recovering)
+    ):
         raise ValueError()
+    enrolled = row.enrolled and not row.recovering
     if pending["method"] == "totp":
-        seed = box.decrypt(row.material).decode() if row.enrolled else pending["seed"]
+        seed = box.decrypt(row.material).decode() if enrolled else pending["seed"]
         totp = pyotp.TOTP(seed)
         now = datetime.now(UTC)
         counter = totp.timecode(now)
-        if counter <= row.counter or not totp.verify(body.code, for_time=now):
+        if (enrolled and counter <= row.counter) or not totp.verify(
+            body.code, for_time=now
+        ):
             raise ValueError()
         return box.encrypt(seed.encode()).decode(), None, counter
     challenge = wa.base64url_to_bytes(pending["challenge"])
     if not body.credential:
         raise ValueError()
-    if not row.enrolled and "public" not in pending:
+    if not enrolled and "public" not in pending:
         registration = wa.verify_registration_response(
             credential=body.credential,
             expected_challenge=challenge,
@@ -129,8 +143,8 @@ def verify(
         )
         # Prove possession before committing a new credential.
         return assertion(pending["credential"], pending, rp)
-    credential = row.credential if row.enrolled else pending["credential"]
-    public = row.material if row.enrolled else pending["public"]
+    credential = row.credential if enrolled else pending["credential"]
+    public = row.material if enrolled else pending["public"]
     result = wa.verify_authentication_response(
         credential=body.credential,
         expected_challenge=challenge,
@@ -139,7 +153,7 @@ def verify(
         require_user_verification=True,
         credential_public_key=wa.base64url_to_bytes(public),
         credential_current_sign_count=row.counter
-        if row.enrolled
+        if enrolled
         else int(pending["counter"]),
     )
     handle = body.credential["response"].get("userHandle")
@@ -151,11 +165,13 @@ def verify(
 
 
 def routes(app: FastAPI, db: Engine, settings: Settings) -> None:
-    from twerz.access import cookie, login
+    from twerz.access import COOKIE, cookie, login
 
     @app.post("/api/v1/security")
     def security(r: Request, response: Response, body: Proof) -> Step:
         raw = r.cookies.get(PENDING, "")
+        if not raw and not r.cookies.get(COOKIE):
+            raise HTTPException(401, "Start sign-in again")
         if (
             not raw
             or not settings.factor_key
@@ -182,7 +198,7 @@ def routes(app: FastAPI, db: Engine, settings: Settings) -> None:
                 raise HTTPException(429, "Try again in 15 minutes")
             result: tuple[Step, dict[str, str]] | tuple[str, str | None, int]
             if body.action != "confirm":
-                if row.enrolled and body.action != row.enrolled:
+                if row.enrolled and not row.recovering and body.action != row.enrolled:
                     raise HTTPException(403, "Use your enrolled method")
                 result = prepare(row, body.action, rp)
             else:
@@ -216,6 +232,8 @@ def routes(app: FastAPI, db: Engine, settings: Settings) -> None:
                 )
                 return step
             material, credential, counter = result
+            if row.recovering and not c.scalar(text("select recovery_approved(true)")):
+                raise HTTPException(403, "Recovery expired or unavailable")
             c.execute(
                 text("""
               update login_factors set enrolled=:method,material=:m,credential=:id,
@@ -236,7 +254,7 @@ def routes(app: FastAPI, db: Engine, settings: Settings) -> None:
                 )
                 if not principal:
                     raise HTTPException(403, "Transfer expired or unavailable")
-            record("verified" if row.enrolled else "enrolled")
+            record("verified" if row.enrolled and not row.recovering else "enrolled")
             login(c, response, settings.issuer, principal, row.address, True)
             cookie(response, PENDING, "", 0)
             return Step(action="done")

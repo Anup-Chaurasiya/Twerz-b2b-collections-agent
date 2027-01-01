@@ -8,6 +8,8 @@ from uuid import uuid4
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from twerz.wakeup import notify
+
 trace = ContextVar("trace", default="")
 
 
@@ -41,6 +43,8 @@ class Observe:
         try:
             await self.app(scope, receive, observe)
         finally:
+            if scope["path"].startswith("/api/v1/") and 200 <= status < 400:
+                notify()
             emit(
                 "api",
                 status=status,

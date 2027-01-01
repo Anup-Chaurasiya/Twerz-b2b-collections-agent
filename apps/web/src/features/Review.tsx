@@ -4,12 +4,18 @@ import { paise } from './Collections'
 import { date, rupees } from './amounts'
 
 type S = components['schemas']
+const checks: Record<string, string> = {
+  suppress: 'Keep contact blocked.', hold: 'Review the issue before any reminder.',
+  hold_and_verify: 'Review the dispute and check bank evidence separately.',
+  verify_bank: 'Verify the reported transfer.', confirm_date: 'Confirm the intended date with a person.',
+  confirm_promise: 'Check the invoice, date and amount.', review: 'Review the original reply manually.',
+}
 type Props = { enabled?: boolean, info: S['Detail'], csrf: string, reload: () => Promise<unknown> }
 
 export function Review({ info, csrf, reload, enabled = false }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState<S['Wording']>()
   const [selected, select] = useState('')
   const [suggestion, setSuggestion] = useState<S['Proposal']>()
   const [retry, setRetry] = useState({ payload: '', key: '' })
@@ -53,7 +59,7 @@ export function Review({ info, csrf, reload, enabled = false }: Props) {
         <button>Log reply and pause buyer</button>
       </form>
       {enabled && <label><input type="checkbox" checked={manual} onChange={e => {
-        setManual(e.target.checked); setSuggestion(undefined); setDraft('')
+        setManual(e.target.checked); setSuggestion(undefined); setDraft(undefined)
       }} /> Manual review · AI off</label>}
       {replies.length > 0 && <h3>Awaiting review · {replies.length}</h3>}
       {replies.map(e => <div key={e.request_id} className="record">
@@ -68,10 +74,13 @@ export function Review({ info, csrf, reload, enabled = false }: Props) {
           {source.suppressed && <p className="notice">Opt-out active. Contact stays blocked.</p>}
           {!reply && <p>Review manually against the original message.</p>}
           {reply && <><h3>Suggested findings · {reply.language}</h3>
+            <p>{suggestion?.mode === 'simulation' ? 'Simulated assistant' : suggestion?.mode === 'manual' ? 'Assistant unavailable. Check local rules manually.' : 'Local rules'}</p>
+            {reply.findings.some(f => f.intent === 'paid_claim') && <p className="notice">Check the bank. A reported payment leaves the balance unchanged.</p>}
+            {suggestion?.check && <p>{checks[suggestion.check]}</p>}
             {conflict && <p className="notice">Check {reply.confirm.join(', ') || 'each intent'} before choosing a decision. Enter the facts manually.</p>}
             {suggestion?.amount && <p>Suggested amount · {rupees(suggestion.amount)}</p>}
             {suggestion?.day && <p>Suggested date · {date(suggestion.day)}</p>}
-            {reply.findings.map(f => <p key={f.intent}><b>{f.intent}</b> · <mark>{f.source.quote}</mark></p>)}
+            {reply.findings.map(f => <p key={f.intent}><b>{f.intent}</b> · <mark>{f.source.quote}</mark> · offset {f.source.start}</p>)}
             {[reply.amount, reply.when, reply.invoice].map((s,i) => s && <p key={i}><mark>{s.quote}</mark></p>)}</>}
         </div>
         <form onSubmit={event => {
@@ -107,13 +116,17 @@ export function Review({ info, csrf, reload, enabled = false }: Props) {
       {!manual && <form onSubmit={e => {
         e.preventDefault()
         const lang = new FormData(e.currentTarget).get('language')
-        setDraft('')
+        setDraft(undefined)
         void run(async () => setDraft(await post('draft/' + id + '?version=' + version + '&language=' + lang)))
       }}>
         <h3>Wording preview</h3>
-        <label>Draft language<select name="language"><option value="en">English</option><option value="hi">Hindi</option><option value="hi-Latn">Hinglish</option></select></label>
+        <label>Draft language<select name="language" onChange={() => setDraft(undefined)}><option value="en">English</option><option value="hi">Hindi</option><option value="hi-Latn">Hinglish</option></select></label>
         <button>Preview balance wording</button>
-        {draft && <p role="status">{draft}</p>}
+        {draft && <div role="status">
+          <p>{draft.mode === 'manual' ? 'Manual fallback' : draft.mode} · Check the invoice before using this wording.</p>
+          <label>Suggested greeting<input key={draft.greeting} defaultValue={draft.greeting} maxLength={180}/></label>
+          <p>{draft.body}</p>
+        </div>}
       </form>}
     </fieldset>
   </section>

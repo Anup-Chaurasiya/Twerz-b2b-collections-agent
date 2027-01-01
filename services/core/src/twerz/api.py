@@ -7,7 +7,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from twerz import (
+    assistant,
     bank,
+    case_decisions,
     daily,
     issues,
     mail,
@@ -39,9 +41,15 @@ class Health(BaseModel):
 def create_app(
     clock: Clock = lambda: datetime.now(UTC),
     *,
+    assistant_provider: assistant.Provider | None = None,
     test_scanner: proof.Scanner | None = None,
 ) -> FastAPI:
     settings = Settings()
+    if assistant_provider is not None and (
+        settings.env != "test" or assistant_provider.transport is None
+    ):
+        raise ValueError("Assistant injection requires a test simulation")
+    provider = assistant_provider or assistant.configured(settings.env)
     engine = database(settings)
 
     refresh = tally_imports.Refresh(engine, clock)
@@ -70,7 +78,7 @@ def create_app(
                 if settings.env in ("production", "staging"):
                     if connection.scalars(
                         text("select version_num from alembic_version")
-                    ).all() == ["0027"]:
+                    ).all() == ["0033"]:
                         return Health(status="ready")
                 elif connection.scalar(text("SELECT 1")) == 1:
                     return Health(status="ready")
@@ -86,7 +94,8 @@ def create_app(
     import_routes(app, engine, clock)
     review.routes(app, engine, clock)
     if settings.env in ("local", "test"):
-        mail.routes(app, engine, clock)
+        if not settings.issuer:
+            mail.routes(app, engine, clock)
         tally.routes(app, engine, clock)
         tally_imports.routes(app, engine, clock)
     collection_routes(app, engine, clock)
@@ -94,6 +103,10 @@ def create_app(
     results.routes(app, engine, clock)
     pilot.routes(app, engine, clock)
     today_routes(app, engine, clock)
+    app.state.assistant = provider
+    app.state.case_engine = engine
+    app.state.case_clock = clock
+    app.include_router(case_decisions.router)
     operations.routes(app, engine, clock)
     if test_scanner and (
         settings.env != "test" or not settings.db_name.startswith("twerz_test_")

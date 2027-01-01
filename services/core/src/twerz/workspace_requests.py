@@ -19,7 +19,28 @@ class OwnerRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000, pattern=r"\S")
 
 
+class PlanChange(BaseModel):
+    bid: UUID
+    ticket: UUID
+    request_id: UUID
+    action: Literal["order", "settle", "refund", "cancel"]
+    paise: int = Field(strict=True, ge=0, le=149900)
+    reference: str | None = Field(None, pattern=r"^[A-Z0-9_-]{6,80}$")
+    version: int = Field(ge=0)
+    access_version: int | None = Field(None, ge=1)
+    message: str = Field(min_length=1, max_length=1000, pattern=r"\S")
+
+
+class PlanStatus(BaseModel):
+    plan_version: int
+    refunded: int
+    cancelled: bool
+    starts: datetime | None
+    ends: datetime | None
+
+
 class QueueItem(OwnerRequest):
+    plan: PlanStatus | None = None
     name: str
     opened: datetime
     decision: str | None
@@ -52,13 +73,32 @@ def owner(c: Connection, r: Request, bid: UUID, write: bool) -> None:
 
 def items(c: Connection, bid: UUID | None, offset: int) -> list[QueueItem]:
     rows = c.execute(
-        text("select * from access_requests(:bid,:offset)"),
+        text(
+            "select r.*,to_jsonb(p) plan from access_requests(:bid,:offset) r left join lateral plan_status(r.bid,r.ticket) p on true"
+        ),
         {"bid": bid, "offset": offset},
     )
     return [QueueItem(**row) for row in rows.mappings()]
 
 
 def routes(app: FastAPI, engine: Engine) -> None:
+    @app.post("/api/v1/billing")
+    def billing(r: Request, body: PlanChange) -> None:
+        with engine.begin() as c:
+            if body.action in ("order", "cancel"):
+                owner(c, r, body.bid, True)
+            else:
+                authorize(c, r, True)
+            if not c.scalar(
+                text("""select plan_change(:bid,:ticket,:request_id,:action,:paise,
+                    :reference,:version,:access_version,:message)"""),
+                body.model_dump(),
+            ):
+                raise HTTPException(
+                    409,
+                    "Check payment reference, amount and current request before retrying.",
+                )
+
     @app.get("/api/v1/requests")
     def mine(r: Request, bid: UUID, offset: int = Query(0, ge=0)) -> list[QueueItem]:
         with engine.begin() as c:
@@ -85,7 +125,9 @@ def routes(app: FastAPI, engine: Engine) -> None:
         with engine.begin() as c:
             authorize(c, r, False)
             rows = c.execute(
-                text("select * from platform_queue(:bid,:state,:offset)"),
+                text(
+                    "select r.*,to_jsonb(p) plan from platform_queue(:bid,:state,:offset) r left join lateral plan_status(r.bid,r.ticket) p on true"
+                ),
                 {"bid": business, "state": state, "offset": offset},
             )
             return [QueueItem(**row) for row in rows.mappings()]

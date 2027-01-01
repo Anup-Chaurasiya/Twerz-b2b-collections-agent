@@ -179,6 +179,13 @@ def test_review(admin, monkeypatch, tmp_path):  # noqa: F811
                 "₹30,000",
             ]
             shot(p, "results")
+            search = p.get_by_role("searchbox", name="Find an invoice, buyer or company")
+            search.fill("लंबे नाम वाली कंपनी " * 10)
+            p.get_by_text("No matching invoices.").wait_for()
+            assert p.evaluate("document.body.scrollWidth <= innerWidth")
+            search.fill("demo-240")
+            assert p.locator("#contributors summary").count() == 1
+            p.get_by_role("button", name="Clear filters").click()
             p.locator("#contributors summary").filter(has_text="DEMO-240").click()
             p.get_by_role("button", name="Export case", exact=True).click()
             p.get_by_text("Preparing ZIP…").wait_for()

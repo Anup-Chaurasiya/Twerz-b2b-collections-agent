@@ -45,6 +45,7 @@ function Entry({ children, logout }: { children: ReactNode, logout?: ReactNode }
 }
 
 export function Access(page: Page) {
+  const { search } = useLocation()
   const client = useQueryClient()
   const changes = useRef<BroadcastChannel | null>(null)
   const expected = useRef<string | undefined>(undefined)
@@ -89,6 +90,8 @@ export function Access(page: Page) {
   }, [until, refetch, session.data?.current?.access_status])
 
   const returning = incoming && session.data?.user.csrf && !page.account && !page.books && !page.today
+  const interrupted = incoming && session.data && !session.data.user.csrf &&
+    new URLSearchParams(search).has('auth')
   useEffect(() => {
     if (returning) changes.current?.postMessage('refresh')
     if (session.data && incoming) setIncoming(undefined)
@@ -104,13 +107,15 @@ export function Access(page: Page) {
   </Entry>
   if (!session.data) return <Entry><LoadingState>Checking access…</LoadingState></Entry>
   if (returning) return <Navigate replace to={incoming} />
+  if (interrupted && (incoming === '/join' || incoming === '/signup' || incoming === '/admin'))
+    return <Navigate replace to={incoming + '?auth=retry'} />
 
   const { user, current } = session.data
   // Hide during focus checks without throwing away drafts in an unchanged session.
   return <>
     {session.isFetching && <Entry><LoadingState>Checking access…</LoadingState></Entry>}
     <div hidden={session.isFetching}>
-      <AccessForm key={[user.csrf, current?.bid, current?.role, current?.access_status].join('/')} allowAuto={allowAuto}
+      <AccessForm key={[user.csrf, user.factor, current?.bid, current?.role, current?.access_status].join('/')} allowAuto={allowAuto}
         {...session.data} {...page} refresh={async ({ business, changed, login } = {}) => {
           if (login) setAllowAuto(true)
           if (changed) changes.current?.postMessage('refresh')
@@ -164,7 +169,7 @@ function AccessForm({ account, books, today, user, current, expired, refresh, al
   // The provider returns to / and a saved login route may be missing or point to Today.
   const firstBusiness = user.csrf && !user.factor && !user.platform && !joining &&
     pathname !== '/admin' && user.choices.length === 0
-  const signup = user.signup && (firstBusiness ||
+  const signup = user.signup && !user.platform && (firstBusiness ||
     (pathname === '/signup' && !!(user.csrf || signInEnabled || samples)))
   const auto = pathname !== '/admin' && !signup && !joining && !user.platform && allowAuto && user.csrf && !current && user.choices.length === 1 ? user.choices[0] : undefined
   const attempted = useRef(false)
@@ -178,6 +183,7 @@ function AccessForm({ account, books, today, user, current, expired, refresh, al
     try {
       const result = await fetch('/api/v1/' + path, {
         method: 'POST', body: JSON.stringify({...body,confirmed}),
+        signal: AbortSignal.timeout(15000),
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': user.csrf },
       })
       if (!result.ok) {
@@ -228,12 +234,18 @@ function AccessForm({ account, books, today, user, current, expired, refresh, al
   const support = user.support_email && <a href={'mailto:' + user.support_email}>Contact support</a>
   if (user.factor) return <Entry>
     <Security method={user.factor} csrf={user.csrf} signup={!!signup}
-      finished={() => refresh({changed:true,login:true})}/>
+      reference={user.recovery_reference} recovering={user.recovering}
+      check={() => refresh()} finished={async signedIn => {
+        // An existing member using the signup link should return to their
+        // workspace. New owners still reach setup through firstBusiness.
+        if (signedIn && signup) await navigate('/', {replace:true})
+        await refresh({changed:true,login:true})
+      }}/>
     {support}
   </Entry>
   if (!user.csrf) return <Welcome support={support}>
     <h1>{checkingEmail ? 'Check your email' : pathname === '/admin' ? 'Administrator sign-in' : signup ? 'Start your free trial' : joining ? 'Join your team' : user.signup && signInEnabled ? 'Welcome back' : 'Sign in'}</h1>
-    {new URLSearchParams(search).has('auth') && <p role="alert">Sign-in didn’t finish. Try again or choose another method.</p>}
+    {!checkingEmail && new URLSearchParams(search).has('auth') && <p role="alert">Sign-in didn’t finish. Try again with your original method.</p>}
     {!checkingEmail && <p>{pathname === '/admin' ? 'Use your staff account and second factor.' : signup ? '14 days. No credit card required.' : joining ? 'Sign in with the invited email, then enter your invitation code.' : 'Sign in to your Twerz workspace.'}</p>}
     {signup && <ol className="vg-steps" aria-label="Workspace setup"><li aria-current="step">Account</li><li>Security</li><li>Business</li></ol>}
     {expired && <p role="status">Your session expired. Sign in again to continue.</p>}
@@ -271,8 +283,8 @@ function AccessForm({ account, books, today, user, current, expired, refresh, al
   const choices = user.choices.filter(b => b.bid !== current?.bid)
   const join = <form onSubmit={e => form(e, 'accept')}>
     <label>Invitation code<input required autoComplete="off" minLength={32} maxLength={128} name="code" /></label>
-    {!user.signup && <label className="setup"><input type="checkbox" checked={first} onChange={e => setFirst(e.target.checked)} /> I’m setting up a new business</label>}
-    {!user.signup && first && <><label>Business name<input required name="company" maxLength={120} pattern=".*\S.*" /></label>
+    <label className="setup"><input type="checkbox" checked={first} onChange={e => setFirst(e.target.checked)} /> I’m setting up a new business</label>
+    {first && <><label>Business name<input required name="company" maxLength={120} pattern=".*\S.*" /></label>
       <label>Preferred language<input required name="language" maxLength={48} pattern=".*\S.*" /></label></>}
     <button disabled={busy}>Accept invitation</button>
   </form>
@@ -284,20 +296,20 @@ function AccessForm({ account, books, today, user, current, expired, refresh, al
   if (pathname === '/admin') return user.platform ?
     <QueryClientProvider client={workspace}><Platform csrf={user.csrf} logout={logout} refreshSession={refresh}/>{feedback}</QueryClientProvider> :
     <Entry logout={logout}><h1>Access denied</h1><a href="/">Return to your workspace</a></Entry>
+  if (user.platform) return <Navigate replace to="/admin" />
   const verify = !user.strong && user.signup && <p><a href="/api/v1/login?method=verify" onClick={() => rememberLogin('/account','')}>Verify owner access</a></p>
   const registerLink = <>
     {verify}
-    {user.platform && <p><a href="/admin">Manage workspace access</a></p>}
     {user.signup && <p><a href="/signup">Create a business</a></p>}
   </>
   if (signup) return <Entry logout={logout}>
     <h1>Set up your business</h1>
-    {user.strong ? <Setup csrf={user.csrf} busy={busy} open={business=>void submit('select',{business})}
+    {user.strong ? <Setup csrf={user.csrf} busy={busy} refresh={refresh} open={business=>void submit('select',{business})}
       create={(details,confirmed)=>submit('register',details,confirmed)}/> : <>
       <p>Verify with a passkey or authenticator app to continue.</p>
       <a className="action" href="/api/v1/login?method=verify" onClick={() => rememberLogin('/signup','')}>Set up or verify security</a>
     </>}
-    {feedback}<div className="vg-help">{!firstBusiness && <a href="/">Back</a>}{support}</div>
+    {feedback}<div className="vg-help">{firstBusiness ? <Link to="/join">Have an invitation?</Link> : <a href="/">Back</a>}{support}</div>
   </Entry>
   if (joining) return <Entry logout={logout}><h1>Join your team</h1>{join}{feedback}<a href="/">Back</a></Entry>
   if (!current) return <Entry logout={logout}>
@@ -363,7 +375,7 @@ function AccessForm({ account, books, today, user, current, expired, refresh, al
           {!locked && current.role === 'owner' && <div className="account-settings">
             <div className="account-panel">
               <h2>Invite a teammate</h2>
-              <p>Share a single-use code privately. It expires in 24 hours.</p>
+              <p>Ask your teammate to open <a href="/join">{window.location.origin}/join</a> with the invited address. Share the single-use code privately. It expires in 24 hours.</p>
               <form onSubmit={e => form(e, 'invite')} onChange={() => { setCode(''); setError('') }}>
                 <label>Email address<input required disabled={busy} name="email" type="email" /></label>
                 <label>Access<select disabled={busy} name="role"><option value="viewer">Viewer</option><option value="operator">Operator</option></select></label>

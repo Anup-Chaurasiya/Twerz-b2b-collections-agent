@@ -185,6 +185,9 @@ def test_ambiguous_evidence_and_split(
             URL + "/" + p["id"] + "/commit", json=confirmation(p)
         ).status_code
 
+    with admin.connect() as connection:
+        assert connection.scalar(text("show timezone")) == "UTC"
+
     def report() -> dict[str, Any]:
         data: dict[str, Any] = owner.get(URL).json()
         return data

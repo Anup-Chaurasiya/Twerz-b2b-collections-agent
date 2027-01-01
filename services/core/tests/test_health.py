@@ -34,12 +34,12 @@ def test_deployed_readiness_at_migration_head(
         monkeypatch.setattr(settings, "env", "staging")
         assert client.get("/health/ready").status_code == 200
         with admin.begin() as c:
-            c.execute(text("update alembic_version set version_num='0026'"))
+            c.execute(text("update alembic_version set version_num='0031'"))
         try:
             assert client.get("/health/ready").status_code == 503
         finally:
             with admin.begin() as c:
-                c.execute(text("update alembic_version set version_num='0027'"))
+                c.execute(text("update alembic_version set version_num='0033'"))
 
 
 def test_outage(monkeypatch: pytest.MonkeyPatch) -> None:

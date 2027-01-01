@@ -20,6 +20,7 @@ from twerz.config import WorkerSettings
 from twerz.ledger import Clock
 from twerz.money import INDIA, business_day
 from twerz.today import BILLS, rank
+from twerz.wakeup import Idle
 
 
 class Projection(TypedDict):
@@ -60,7 +61,7 @@ def plan(engine: Engine, token: UUID, clock: Clock) -> Projection | None:
                 {"bid": bid, "day": day},
             )
         )
-        rows = [row._mapping for row in book_store.bulk_rows(c, BILLS, bid)]
+        rows = [row._mapping for row in book_store.bulk_rows(c, BILLS, bid, day)]
     journal = Journal(snapshot)
     del snapshot
     buyers = rank(rows, day, journal, cases, snoozed, {}, {}, None)
@@ -170,6 +171,7 @@ def main() -> None:
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, stop)
     print("Worker started", flush=True)
+    idle = Idle()
     while not stopped.is_set():
         try:
             exported = results.build_one(engine, lambda: datetime.now(UTC))
@@ -195,7 +197,7 @@ def main() -> None:
                     flush=True,
                 )
             elif not exported:
-                stopped.wait(0.5)
+                idle.wait(stopped)
         except (SQLAlchemyError, objects.Unavailable):
             print("Worker database unavailable", flush=True)
             stopped.wait(5)

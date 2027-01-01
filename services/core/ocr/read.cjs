@@ -12,7 +12,8 @@ async function read() {
     const worker = await createWorker('eng+hin', 1, { cacheMethod: 'none', langPath })
     try {
       const result = await worker.recognize(input)
-      process.stdout.write(result.data.text.slice(0,4000))
+      if (result.data.text.length > 4000) throw Error('Page too long')
+      process.stdout.write(result.data.text)
     } finally { await worker.terminate() }
   } finally {
     for (const code of ['eng','hin']) fs.rmSync(path.join(langPath, code + '.traineddata.gz'), { force: true })

@@ -1,14 +1,14 @@
-# Business onboarding and trials · 0019
+# Business onboarding and trials
 
 This build uses the existing [identity configuration](AUTH-SETUP.md). No new provider, payment service or outbound notification is required. Keep public signup disabled until the managed identity setup is verified. Use synthetic fixtures for development.
 
 ## Owner journey
 
-1. After strong verification, open **Create a business**. Enter the name and preferred language and choose **Review details**.
+1. With public signup enabled, a verified customer without memberships reaches **Set up your business**. Returning members go to their workspace or picker. For another workspace use **Account → Create a business**. Enter the name and preferred language and choose **Review details**.
 2. Review checks only businesses the signed-in owner can access. Case and repeated whitespace are ignored. Open a match using its short ID, or confirm a separate workspace. The server checks the full set of matching IDs under a lock. A changed set requires another review. A retry with the original registration ID and details returns the same business.
 3. Successful creation starts 336 hours for the first eligible owner. Prior ownership or an automatic trial on the same normalized verified email prevents another automatic trial. The check runs again at creation. Distinct identities with unrelated addresses cannot be linked by a name match. Team invitations do not use up a trial.
 4. On **Today**, download the blank invoice template or import your CSV. Review the opening total before confirming. **Skip for now** hides setup until **Resume setup** on this browser for this business. If storage is blocked the choice lasts only while mounted. The checklist is shown to active owners while the buyer list is empty.
-5. Use **Account** to switch businesses or accept an invitation. Confirm the short ID for similarly named businesses. Switching clears unsaved work. Only the intended verified account can use a valid invitation, once.
+5. Use **Account** to switch businesses or accept an invitation. An invitee without a workspace can open **Have an invitation?** or go directly to `/join`. Only invited first owners check the new business box. Confirm the short ID for similarly named businesses. Switching clears unsaved work. Only the intended verified account can use a valid invitation, once.
 
 ## Renewal and support
 

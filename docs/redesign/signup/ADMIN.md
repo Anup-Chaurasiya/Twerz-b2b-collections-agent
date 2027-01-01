@@ -18,12 +18,12 @@ uv run --directory services/core --locked alembic upgrade head
 uv run --directory services/core --locked alembic current --check-heads
 ~~~
 
-Check for **0021** before starting matching web, API and worker builds. Revision 0020 adds the restricted directory, change guards, private role audit and comparison with prior terms. Revision 0021 routes staff replies through a version check and supports custom renewal dates. Existing registrations, invitations, grants and access terms stay in place. No new environment variables or dependencies are required for Phase 4.
+Check for **0028** before starting matching web, API and worker builds. Revision 0020 adds the restricted directory, change guards, private role audit and comparison with prior terms. Revision 0021 routes staff replies through a version check and supports custom renewal dates. Existing registrations, invitations, grants and access terms stay in place. No new environment variables or dependencies are required for Phase 4.
 
 ## Grant and revoke staff access
 
 1. Use an approved, dedicated identity with no customer memberships. Sign in at `/admin`, enroll a passkey or authenticator and expect **Access denied** before the grant. Sign out.
-2. The authorized database operator verifies the exact issuer and subject against the approved identity in the provider console. Check the configured issuer including its trailing slash. A subject is the provider’s stable account identifier. An email address or business ID cannot substitute for it.
+2. The authorized database operator verifies the exact issuer and subject against the approved identity in the provider console. Use `https://accounts.google.com` without a trailing slash for direct Google. A subject is the provider’s stable account identifier. An email address or business ID cannot substitute for it.
 3. In a private interactive terminal configured for that managed environment and database, run the command below. Enter the subject and a short, non-sensitive audit reason at the hidden prompts. Confirm the operation and environment. Keep privileged credentials out of API and worker processes.
 
 ~~~powershell
@@ -61,7 +61,9 @@ uv run --locked --with playwright==1.56.0 pytest -q --tb=short --show-capture=no
 uv run --locked --with playwright==1.56.0 pytest -q --tb=short --show-capture=no ../../apps/web/browser_security.py
 ~~~
 
-## Rollback
+## Historical 0021 rollback
+
+For this build use [the current release procedure](../../../infra/RELEASE.md#stop-and-roll-back). The instructions below apply only to the old 0021 image.
 
 Stop writes and workers first. Prefer a forward fix. With matching older builds available, `uv run --directory services/core --locked alembic downgrade 0020` removes the new request function and restores the previous queue permission. This preserves recorded terms and decisions. The earlier queue cannot grant new custom renewals.
 

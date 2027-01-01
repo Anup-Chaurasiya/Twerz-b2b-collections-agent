@@ -4,6 +4,7 @@ import { ChangeError, day, platformRead, platformWrite, previewPeriod, type Expi
 import { SessionExpired } from './session'
 import type { components } from '../schema'
 import './requests.css'
+import { PlanForm } from './PlanForm'
 
 type Item = components['schemas']['QueueItem']
 type Answer = components['schemas']['Answer']
@@ -17,8 +18,8 @@ function RequestForm({csrf,bid,item,saved,refreshSession}:Props & {item?:Item,sa
   const [review,setReview] = useState<Expiry>()
   const [custom,setCustom] = useState(false)
   const [key,setKey] = useState(()=>crypto.randomUUID())
-  const [category,setCategory] = useState<OwnerRequest['category']>('renewal')
-  const [decision,setDecision] = useState<Answer['decision']>(item?.category==='support'?'resolved':'approved')
+  const [category,setCategory] = useState<OwnerRequest['category']>('support')
+  const [decision,setDecision] = useState<Answer['decision']>(item?.category==='support'?'resolved':item?.plan?'declined':'approved')
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   async function send(event:FormEvent<HTMLFormElement>) {
@@ -64,11 +65,11 @@ function RequestForm({csrf,bid,item,saved,refreshSession}:Props & {item?:Item,sa
   return <form onSubmit={send} onChange={()=>{setKey(crypto.randomUUID());setReview(undefined);setError('')}}>
     <fieldset disabled={busy}>
       {!item && <label>Request type<select value={category} onChange={e=>setCategory(e.target.value as OwnerRequest['category'])}>
-        <option value="renewal">Renew or activate access</option><option value="support">Get support</option>
+        <option value="renewal">Request an unpaid access exception</option><option value="support">Get support</option>
       </select></label>}
       {item?.category==='renewal' && <>
         <label>Decision<select value={decision} onChange={e=>{setDecision(e.target.value as Answer['decision']);setCustom(false)}}>
-          <option value="approved">Approve renewal</option><option value="declined">Decline renewal</option>
+          {!item.plan && <option value="approved">Approve unpaid exception</option>}<option value="declined">Decline renewal</option>
         </select></label>
         {decision==='approved' && <label>Extend access by<select name="months" onChange={e=>setCustom(e.target.value==='custom')}>
           {[1,3,6,12].map(n=><option key={n} value={n}>{n} month{n>1?'s':''}</option>)}
@@ -77,7 +78,7 @@ function RequestForm({csrf,bid,item,saved,refreshSession}:Props & {item?:Item,sa
         {decision==='approved' && custom && <label>Last active day (IST)<input type="date" name="until" required max="9998-12-31"/></label>}
       </>}
       <label>{item?'Reply to owner':'Message'}<textarea name="message" maxLength={1000} required rows={3}
-        placeholder={item?'Explain the outcome':category==='support'?'What do you need help with?':'Tell us how long you need access.'}/></label>
+        placeholder={item?'Explain the outcome':category==='support'?'What do you need help with?':'Explain the exception and dates.'}/></label>
       <small>Leave out passwords, financial records and customer details.</small>
       {review && <b>Last active day · {day(review.last_active_day)} IST</b>}
       <button disabled={busy}>{busy?'Saving…':!item?'Submit request':decision==='resolved'?'Reply and resolve':
@@ -121,7 +122,8 @@ export function Requests({csrf,bid,business,refreshSession}:Props) {
       <option value="closed">Closed requests</option>
     </select></label>}
     {bid && <>
-      <p>Check here for replies. Access changes only after an administrator approves your renewal.</p>
+      <PlanForm key={'plan'+revision} csrf={csrf} bid={bid} saved={saved} refreshSession={refreshSession}/>
+      <p>For help, a refund or account closure, choose Get support. Check replies here. Before leaving, download case files from Results if enabled, or ask for an assisted export.</p>
       <RequestForm key={revision} bid={bid} csrf={csrf} saved={saved} refreshSession={refreshSession}/>
     </>}
     {notice && <p role="status">{notice}</p>}
@@ -131,9 +133,10 @@ export function Requests({csrf,bid,business,refreshSession}:Props) {
         {!query.data?.length && <p>No requests on this page.</p>}
         {query.data?.map(item=><article key={item.bid+item.ticket}>
           {!bid && <><strong>{item.name}</strong><small>{item.bid} · {item.until_at?'Access ends '+date(item.until_at):'Awaiting activation'}</small></>}
-          <b>{item.category==='renewal'?'Renewal':'Support'} · {item.decision || 'pending'}</b>
+          <b>{item.plan?'Paid renewal':item.category==='renewal'?'Access exception':'Support'} · {item.decision || 'pending'}</b>
           <small>{date(item.opened)}</small>
           <p>{item.message}</p>
+          {item.plan && <PlanForm key={item.plan.plan_version} item={item} staff={!bid} bid={item.bid} csrf={csrf} saved={saved} refreshSession={refreshSession}/>}
           {item.answered && <><small>Administrator · {date(item.answered)}</small><p>{item.reply}</p></>}
           {!bid && !item.decision && <RequestForm item={item} csrf={csrf} saved={saved} refreshSession={refreshSession}/>}
         </article>)}

@@ -1,10 +1,16 @@
 from sqlalchemy import URL, Engine, create_engine
 
-from twerz.config import Admin, MigrationSettings, Settings, WorkerSettings
+from twerz.config import (
+    Admin,
+    MigrationSettings,
+    OperatorSettings,
+    Settings,
+    WorkerSettings,
+)
 
 
 def database(
-    settings: Settings | WorkerSettings | MigrationSettings,
+    settings: Settings | WorkerSettings | MigrationSettings | OperatorSettings,
     *,
     size: int = 5,
     identity: bool = False,
@@ -15,6 +21,8 @@ def database(
         # contention bounded independently of the CPU/statement budget.
         options = "-c lock_timeout=1500 -c statement_timeout=12000 -c transaction_timeout=25000"
         username, password = "twerz_worker", settings.worker_password
+    elif isinstance(settings, OperatorSettings):
+        username, password = settings.operator_role, settings.operator_password
     elif isinstance(settings, MigrationSettings):
         username, password = "twerz", settings.db_password
     elif identity:
@@ -37,8 +45,10 @@ def database(
         pool_pre_ping=True,
         hide_parameters=True,
         connect_args={
-            "connect_timeout": 2,
-            "options": options,
+            "connect_timeout": 10 if settings.env == "production" else 2,
+            # psycopg decodes timestamptz in the session zone. Apply IST only
+            # when deriving a business day, even on a non-UTC database host.
+            "options": options + " -c timezone=UTC",
             **(
                 {"sslmode": "verify-full", "sslrootcert": "/run/tls/db-ca.pem"}
                 if settings.env in ("staging", "production")

@@ -49,3 +49,11 @@
 @media (max-width: 540px) {
   .access.today .case-review form > * { flex: 1 1 100%; }
 }
+.access.today .case-review .explanation {
+  border-inline-start: 3px solid #247363;
+  padding: .5rem .85rem;
+  margin-block: .75rem;
+  background: #eff8f4;
+  color: #173e37;
+}
+.access.today .case-review .explanation p { margin-block: .4rem; }

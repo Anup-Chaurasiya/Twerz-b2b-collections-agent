@@ -43,3 +43,40 @@ it('keeps a failed simulated dispatch out of the local inbox', async () => {
   screen.getByText('No simulated deliveries.')
   expect(screen.queryByText('Local inbox · accepted')).toBeNull()
 })
+
+it('uses the suggested greeting only after editing and previewing, without approval', async () => {
+  const post = vi.fn(async (url:string, options: RequestInit) => {
+    if (url.includes('/thread/')) return Response.json({version:1,events:[],policy:{},proofs:{}})
+    if (url.includes('/draft/')) return Response.json({mode:'simulation',greeting:'Namaste ji,',body:'Locked facts'})
+    const data = JSON.parse(String(options.body))
+    return Response.json({id:'p',action:data.action,draft:{body:data.message,expires:'2026-12-15T09:00:00Z'}})
+  })
+  vi.stubGlobal('fetch',post)
+  render(<Mail invoice="bill" reviewEnabled version={1} csrf="test" reload={vi.fn()} />)
+  fireEvent.click(screen.getByText('Refresh email'))
+  fireEvent.change(await screen.findByLabelText('Email language'),{target:{value:'hi-Latn'}})
+  fireEvent.click(screen.getByText('Suggest courtesy line'))
+  const field = await screen.findByDisplayValue('Namaste ji,')
+  expect(screen.queryByText('Approve and queue')).toBeNull()
+  fireEvent.change(field,{target:{value:'Namaste team,'}})
+  fireEvent.click(screen.getByText('Preview exact email'))
+  await screen.findByText('Owner review')
+  const body = JSON.parse(String(post.mock.calls.find(([url]) => url.endsWith('/mail'))?.[1].body))
+  expect(body).toMatchObject({message:'Namaste team,',action:'preview',language:'hi-Latn'})
+  expect(body.body).toBeUndefined()
+})
+
+it('shows the scheduled balance and exclusions without a browser dispatch action', async () => {
+  const plan = {day:'2026-12-15',decision:'2026-12-15T05:30:00Z',bill:'Demo 1',address:'a@example.test',amount:'24000000',mode:'review',reasons:['holiday']}
+  const events = [{id:'approval',action:'approved',invoice:'bill',target:'p',submission:'job',at:plan.decision,draft:{rule:'r',expires:plan.decision}}]
+  const post = vi.fn(async () => Response.json({version:1,policy:{},proofs:{},events,rule:{id:'r',address:plan.address,overdue:8},week:[plan]}))
+  vi.stubGlobal('fetch',post)
+  render(<Mail invoice="bill" version={1} csrf="test" reload={vi.fn()} />)
+  fireEvent.click(screen.getByText('Refresh email'))
+  await screen.findByText('holiday')
+  screen.getByText(/₹2,40,000 open today/)
+  screen.getByDisplayValue('8')
+  screen.getByText('Cancel approval')
+  expect(screen.queryByText('Dispatch or reconcile')).toBeNull()
+  expect(post).toHaveBeenCalledTimes(1)
+})

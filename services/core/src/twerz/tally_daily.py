@@ -18,7 +18,7 @@ from xml.etree.ElementTree import ParseError
 from pydantic import Field, SecretStr
 
 from twerz import tally_xml
-from twerz.daily import GUID, URL, Pair, Report, Strict
+from twerz.daily import GUID, URL, Pair, Pulse, Report, Strict
 from twerz.identity import digest, token
 from twerz.money import INDIA, business_day
 from twerz.tally_connector import protect
@@ -57,11 +57,21 @@ def load(path: Path) -> Checkpoint:
     return Checkpoint.model_validate_json(protect(path.read_bytes(), open_key=True))
 
 
+class Refresh(OSError):
+    """The server confirmed this pending report was not accepted."""
+
+
+class Drift(Exception):
+    """Source rejected. Require intervention before a fresh read."""
+
+
 class Refused(Exception):
     """No automatic retry after a definitive device rejection."""
 
 
-def deliver(config: Settings, secret: str, message: Pair | Report) -> None:
+def deliver(
+    config: Settings, secret: str, message: Pair | Report | Pulse
+) -> UUID | None:
     conn = http.client.HTTPSConnection(
         config.host, config.port, context=ssl.create_default_context(), timeout=12
     )
@@ -77,13 +87,40 @@ def deliver(config: Settings, secret: str, message: Pair | Report) -> None:
             "POST",
             URL + "/device",
             raw,
-            {"Content-Type": "application/json", "Authorization": "Bearer " + secret},
+            {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + secret,
+                "X-Snapshot-SHA256": hashlib.sha256(raw).hexdigest(),
+            },
         )
         response = conn.getresponse()
+        if response.status == 412 and isinstance(message, Report):
+            raise Drift
+        if response.status == 409 and isinstance(message, Report):
+            raise Refresh
         if response.status == 429 or response.status >= 500:
             raise OSError
-        if response.status != 200 or response.read(256) != b'{"accepted":true}':
+        if response.status != 200 or response.getheader("Content-Encoding"):
             raise Refused
+        reply = response.read(257)
+        if isinstance(message, Pulse):
+            result = json.loads(reply)
+            if (
+                len(reply) > 256
+                or not isinstance(result, dict)
+                or set(result) != {"scan"}
+            ):
+                raise Refused
+            if result["scan"] is None:
+                return None
+            if not isinstance(result["scan"], str):
+                raise Refused
+            return UUID(result["scan"])
+        if reply != b'{"accepted":true}':
+            raise Refused
+        return None
+    except ssl.SSLCertVerificationError:
+        raise Refused from None
     finally:
         conn.close()
 
@@ -106,16 +143,42 @@ def enrol(config: Settings, path: Path, code: str, now: datetime) -> None:
 def once(path: Path, now: datetime) -> None:
     state = load(path)
     day = business_day(now)
-    if now.astimezone(INDIA).hour < state.hour or state.completed == day:
-        return
     if state.completed and state.completed > day:
         raise Refused
-    if not state.pending or state.pending.day != day:
-        state.pending = tally_xml.snapshot(
-            state.xml_port, day, state.generation, state.guid
-        )
+    pulse = Pulse(generation=state.generation, guid=state.guid, pulse=True)
+    secret = state.key.get_secret_value()
+    scan = deliver(state, secret, pulse)
+    if (
+        not scan
+        and not (state.pending and state.pending.day == day)
+        and (now.astimezone(INDIA).hour < state.hour or state.completed == day)
+    ):
+        return
+    if (
+        not state.pending
+        or state.pending.day != day
+        or (scan and scan != state.pending.scan)
+    ):
+        try:
+            report = tally_xml.snapshot(
+                state.xml_port, day, state.generation, state.guid
+            )
+        except (OSError, http.client.HTTPException):
+            pulse.problem = "offline"
+            deliver(state, secret, pulse)
+            raise
+        except (ValueError, ParseError, OverflowError) as exc:
+            pulse.problem = "company" if str(exc) == "Wrong company" else "invalid"
+            deliver(state, secret, pulse)
+            raise
+        state.pending = report.model_copy(update={"scan": scan, "observed": now})
         save(path, state)
-    deliver(state, state.key.get_secret_value(), state.pending)
+    try:
+        deliver(state, secret, state.pending)
+    except (Refresh, Drift):
+        state.pending = None
+        save(path, state)
+        raise
     state.completed = day
     state.pending = None
     save(path, state)
@@ -159,7 +222,7 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Refused:
+    except (Refused, Drift):
         sys.exit(2)
     except (OSError, ValueError, ParseError, OverflowError, http.client.HTTPException):
         sys.exit(1)

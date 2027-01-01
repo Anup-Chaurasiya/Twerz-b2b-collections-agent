@@ -81,6 +81,7 @@ def test_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SSL_CERT_FILE", str(pem))
     requests: list[bytes] = []
     uploads: list[bytes] = []
+    scan: str | None = None
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
@@ -95,10 +96,16 @@ def test_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 reply = COMPANY if b"TwerzCompanyV1" in raw else DATA
             else:
                 assert self.path == "/api/v1/daily/device"
+                assert (
+                    self.headers["X-Snapshot-SHA256"] == hashlib.sha256(raw).hexdigest()
+                )
                 assert self.headers["Authorization"].startswith("Bearer ")
-                uploads.append(raw)
-                status = 503 if len(uploads) == 2 else 200
-                reply = b'{"accepted":true}'
+                if json.loads(raw).get("pulse"):
+                    reply = json.dumps({"scan": scan}).encode()
+                else:
+                    uploads.append(raw)
+                    status = 503 if len(uploads) == 2 else 200
+                    reply = b'{"accepted":true}'
             self.send_response(status)
             self.send_header("Content-Length", str(len(reply)))
             self.end_headers()
@@ -165,8 +172,12 @@ def test_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             assert len(requests) == 5
             assert json.loads(uploads[1])["bills"][0]["outstanding"] == "70000.00"
             assert daily.load(path).completed == business_day(now)
+            scan = str(uuid4())
+            daily.once(path, now)
+            assert json.loads(uploads[-1])["scan"] == scan
+            scan = None
             daily.once(path, now + timedelta(days=1))
-            assert len(uploads) == 4
+            assert len(uploads) == 5
             assert all(b"<TALLYREQUEST>Export</TALLYREQUEST>" in r for r in requests)
         finally:
             source.shutdown()
@@ -197,6 +208,7 @@ def test_daily_gate(monkeypatch: pytest.MonkeyPatch) -> None:
         key=SecretStr(token()),
     )
     monkeypatch.setattr(daily, "load", lambda _: state)
+    monkeypatch.setattr(daily, "deliver", lambda *_: None)
 
     def offline(*args: object) -> None:
         raise OSError("due")
@@ -205,3 +217,69 @@ def test_daily_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     daily.once(Path("synthetic"), NOW.replace(hour=3, minute=29))
     with pytest.raises(OSError, match="due"):
         daily.once(Path("synthetic"), NOW.replace(hour=3, minute=30))
+
+
+def test_annual_reference() -> None:
+    old = (
+        voucher(True).replace("20260401", "20250401").replace("voucher-1", "voucher-2")
+    )
+    result = xml.parse(
+        collection(old + voucher(True)),
+        uuid4(),
+        GUID,
+        DAY.replace(year=2025, month=4, day=1),
+        DAY,
+    )
+    assert {b.fy for b in result.bills} == {2025, 2026}
+
+
+def test_independent_control_and_receipt_identity() -> None:
+    from twerz.tally_compare import HEADER, compare
+
+    g = uuid4()
+    start = DAY.replace(month=4, day=1)
+    report = xml.parse(DATA, g, GUID, start, DAY)
+    row = f"6.2,{GUID},{DAY},voucher-1,bill,ledger-123,2026,Sale-123,2026-04-01,2026-05-01,8000000,7000000"
+    raw = (HEADER + "\n" + row + "\n").encode()
+    counts = compare(report, raw)
+    assert counts["bills"] == 1 and sum(counts.values()) == 1
+    mismatch = compare(report, raw.replace(b"7000000", b"7000001"))
+    assert mismatch["different"] == mismatch["total_errors"] == 1
+    with pytest.raises(ValueError):
+        compare(report, raw + row.encode())
+    with pytest.raises(ValueError):
+        compare(report, raw.replace(b"6.2,", b"6.1,"))
+    with pytest.raises(ValueError):
+        xml.parse(collection(voucher(True) + voucher(False) * 2), g, GUID, start, DAY)
+    with pytest.raises(ValueError):
+        xml.parse(
+            DATA.replace(b"<STATUS>", b"<VERSION>2</VERSION><STATUS>"),
+            g,
+            GUID,
+            start,
+            DAY,
+        )
+    only = xml.parse(
+        collection(voucher(True).replace("<ISCANCELLED>No", "<ISCANCELLED>Yes")),
+        g,
+        GUID,
+        start,
+        DAY,
+    )
+    assert not only.bills and only.cancellations == {"voucher-1": 12}
+    controls = (HEADER + f"\n6.2,{GUID},{DAY},voucher-1,cancelled,,,,,,,\n").encode()
+    assert compare(only, controls)["cancellation_errors"] == 0
+
+
+def test_ambiguous_receipt() -> None:
+    old = (
+        voucher(True).replace("20260401", "20250401").replace("voucher-1", "voucher-2")
+    )
+    with pytest.raises(ValueError, match="Ambiguous"):
+        xml.parse(
+            collection(old + voucher(True) + voucher(False)),
+            uuid4(),
+            GUID,
+            DAY.replace(year=2025, month=4, day=1),
+            DAY,
+        )

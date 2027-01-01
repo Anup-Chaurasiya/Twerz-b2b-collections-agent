@@ -37,6 +37,7 @@ backups/
 !/Twerz-Start/fixtures/replies.jsonl
 !/services/core/tests/fixtures/replies-heldout.jsonl
 !/services/core/tests/fixtures/replies.jsonl
+!/services/core/tests/fixtures/step3.jsonl
 
 # Generated artifacts
 .venv/

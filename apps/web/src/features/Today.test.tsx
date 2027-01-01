@@ -13,7 +13,7 @@ const buyer = { id: 'b', name: 'B', company: 'Demo', amount: '8000000', bills: [
   history: [], task: { action: 'refresh', invoice: 'i', reason: 'Books need refreshing', priority: 3 } }
 
 function show(data: object, role = 'owner') {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => data }))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.endsWith('/decisions') ? { business: 'one', cases: [], records: [] } : data)))
   render(<QueryClientProvider client={new QueryClient()}>
     <MemoryRouter><Today business={{ review_enabled: true, results_enabled: true, access_status: 'existing', simulated_mail: true, bid: 'one', role, name: 'Synthetic' }} csrf="test" /></MemoryRouter>
   </QueryClientProvider>)
@@ -98,7 +98,7 @@ it('keeps server order and limits priorities without hiding other buyers', async
   screen.getByText('Buyer on hold')
   fireEvent.click(screen.getByRole('button', { name: /All buyers/ }))
   expect(screen.getAllByRole('article')).toHaveLength(4)
-  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(['/api/v1/today', '/api/v1/today/decisions'])
 })
 
 it('keeps a retry id after a lost save and blocks stale edits after a conflict', async () => {
@@ -112,8 +112,10 @@ it('keeps a retry id after a lost save and blocks stale edits after a conflict',
   fireEvent.click(save)
   await screen.findByText(/This task changed/)
   expect(save.closest('fieldset')?.disabled).toBe(true)
-  expect(request.mock.calls[1][1]?.body).toEqual(request.mock.calls[2][1]?.body)
-  expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toMatchObject({ version: 'v1', request_id: expect.any(String) })
+  const posts = request.mock.calls.filter(([, init]) => init?.method === 'POST')
+  expect(posts).toHaveLength(2)
+  expect(posts[0][1]?.body).toEqual(posts[1][1]?.body)
+  expect(JSON.parse(String(posts[0][1]?.body))).toMatchObject({ version: 'v1', request_id: expect.any(String) })
 })
 
 it('removes edit controls and the internal draft after a role downgrade', async () => {

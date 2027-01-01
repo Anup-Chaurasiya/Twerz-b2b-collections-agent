@@ -16,7 +16,7 @@ function show(role = 'operator', count = 4) {
   info.members = { staff: 'Dispatch team' }
   const actions: Event['action'][] = ['open','assign','attach','attach','preview','acknowledge','release']
   info.issues = [{ events: actions.slice(0,count).map((action,i) => ({
-    action, request_id: String(i), invoice: info.id, actor: 'staff', scope: 'invoice',
+    action, format: 'png', request_id: String(i), invoice: info.id, actor: 'staff', scope: 'invoice',
     balance: '3000000', version: i, note: '', at: '2026-12-15T07:00:00Z',
     reason: 'Missing signed challan', assignee: 'staff', deadline: '2026-12-18',
   })) }]
@@ -61,4 +61,24 @@ it('requires acknowledgement then owner release without posting cash', async () 
   await waitFor(() => expect(owner.reload).toHaveBeenCalledOnce())
   expect(post.mock.calls.map(([url,options]) => [url,JSON.parse(options.body).action]))
     .toEqual([['/api/v1/issues','acknowledge'],['/api/v1/issues','release']])
+})
+
+it('reads a cited second page through a private image ticket', async () => {
+  vi.stubGlobal('URL', { createObjectURL:vi.fn().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:second'), revokeObjectURL:vi.fn() })
+  const post = vi.fn(async (url:string) => {
+    if (url.includes('/ticket/')) return Response.json({key:'ticket'})
+    if (url.endsWith('/ocr')) return Response.json({source:'Buyer C\fChallan DC30',warnings:['Check the invoice.'],document:{fields:[{field:'challan',source:{quote:'DC30',page:2,start:8}}]}})
+    return new Response('raster', {headers:{'Content-Type':'image/png','X-Proof-Pages':'2'}})
+  })
+  vi.stubGlobal('fetch',post)
+  show()
+  fireEvent.click(screen.getByText('Open latest proof'))
+  fireEvent.click(await screen.findByText('Read scan locally'))
+  await screen.findByText('Check the invoice.')
+  screen.getByText(/challan · page 2, offset 8/)
+  fireEvent.click(screen.getByText('Next page'))
+  await screen.findByText('Page 2 of 2')
+  screen.getByText('Challan DC30')
+  expect(post.mock.calls.at(-1)?.[0]).toBe('/api/v1/issues/read?page=2')
+  expect(screen.getByAltText('Private document preview').getAttribute('src')).toBe('blob:second')
 })

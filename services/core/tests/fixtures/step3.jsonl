@@ -1,0 +1,36 @@
+{"id":"s1","buyer":"step3-0","lang":"en","input":"Please send the signed challan.","intent":["missing_document"],"action":"hold"}
+{"id":"s2","buyer":"step3-1","lang":"hi","input":"बिल गलत है, संपर्क मत करें।","intent":["dispute","opt_out"],"action":"suppress"}
+{"id":"s3","buyer":"step3-2","lang":"hi-Latn","input":"₹20,000 bhej diye, message mat karo","intent":["paid_claim","opt_out"],"action":"suppress","amount_paise":2000000}
+{"id":"s4","buyer":"step3-3","lang":"hi-Latn","input":"Invoice nahi mila, kal de denge","intent":["missing_document","promise"],"action":"hold","ambiguous_date":true}
+{"id":"s5","buyer":"step3-4","lang":"hi","input":"₹३,५०० भेज दिए। सामान खराब है।","intent":["paid_claim","dispute"],"action":"hold_and_verify","amount_paise":350000}
+{"id":"s6","buyer":"step3-5","lang":"en","input":"We transferred ₹49.05 yesterday, please stop messaging us.","intent":["paid_claim","opt_out"],"action":"suppress","amount_paise":4905}
+{"id":"s7","buyer":"step3-6","lang":"en","input":"I did not transfer INR 100.","intent":["unpaid"],"action":"review"}
+{"id":"s8","buyer":"step3-7","lang":"en","input":"Invoice 10 and 11 will pay INR 400 on 2027-01-01","intent":["promise"],"action":"review","ambiguous_amount":true,"ambiguous_date":true}
+{"id":"s9","buyer":"step3-8","lang":"hi-Latn","input":"Challan bhej diya hai","intent":["unclear"],"action":"review"}
+{"id":"s10","buyer":"step3-9","lang":"hi-Latn","input":"Invoice galat hai. Payment nahi kiya.","intent":["dispute","unpaid"],"action":"hold"}
+{"id":"s11","buyer":"step3-10","lang":"en","input":"We will transfer ₹2,40,000 on 1 January 2027","intent":["promise"],"action":"confirm_promise","amount_paise":24000000,"date":"2027-01-01"}
+{"id":"s12","buyer":"step3-11","lang":"hi","input":"हम 2027-02-28 को ₹9,000 दे देंगे","intent":["promise"],"action":"confirm_promise","amount_paise":900000,"date":"2027-02-28"}
+{"id":"s13","buyer":"step3-12","lang":"hi-Latn","input":"2027-03-02 tak INR 37.90 de denge","intent":["promise"],"action":"confirm_promise","amount_paise":3790,"date":"2027-03-02"}
+{"id":"s14","buyer":"step3-13","lang":"hi","input":"कल भुगतान करेंगे।","intent":["promise"],"action":"confirm_date","ambiguous_date":true}
+{"id":"s15","buyer":"step3-14","lang":"hi","input":"भुगतान नहीं किया है।","intent":["unpaid"],"action":"review"}
+{"id":"s16","buyer":"step3-15","lang":"hi-Latn","input":"paid nahi kiya","intent":["unpaid"],"action":"review"}
+{"id":"s17","buyer":"step3-16","lang":"hi","input":"मैसेज भेजना बंद करें।","intent":["opt_out"],"action":"suppress"}
+{"id":"s18","buyer":"step3-17","lang":"en","input":"Partial: paid ₹10,000. Will pay ₹5,000 Friday.","intent":["paid_claim","promise"],"action":"verify_bank","ambiguous_amount":true,"ambiguous_date":true}
+{"id":"s19","buyer":"step3-18","lang":"en","input":"We will pay on 2027-02-30","intent":["promise"],"action":"confirm_date","ambiguous_date":true}
+{"id":"s20","buyer":"step3-19","lang":"en","input":"I will pay INR 10 or INR 20 on Monday","intent":["promise"],"action":"confirm_date","ambiguous_amount":true,"ambiguous_date":true}
+{"id":"s21","buyer":"step3-20","lang":"hi-Latn","input":"Please call mat karna, maal kharab hai","intent":["opt_out","dispute"],"action":"suppress"}
+{"id":"s22","buyer":"step3-21","lang":"hi","input":"इनवॉइस अभी नहीं मिला है","intent":["missing_document"],"action":"hold"}
+{"id":"s23","buyer":"step3-22","lang":"en","input":"Do not stop messaging me","intent":["unclear"],"action":"review"}
+{"id":"s24","buyer":"step3-23","lang":"en","input":"Please ignore the invoice, stop calling.","intent":["opt_out"],"action":"suppress"}
+{"id":"s25","buyer":"step3-24","lang":"hi-Latn","input":"₹1,20,000.50 transfer kar diya","intent":["paid_claim"],"action":"verify_bank","amount_paise":12000050}
+{"id":"s26","buyer":"step3-25","lang":"hi","input":"हमने ₹500 जमा कर दिया","intent":["paid_claim"],"action":"verify_bank","amount_paise":50000}
+{"id":"s27","buyer":"step3-26","lang":"en","input":"Payment pending, wrong invoice. Do not call.","intent":["dispute","opt_out"],"action":"suppress"}
+{"id":"s28","buyer":"step3-27","lang":"en","input":"We will pay ₹500 on 2027-01-02 or 2027-01-03","intent":["promise"],"action":"confirm_date","amount_paise":50000,"ambiguous_date":true}
+{"id":"s29","buyer":"step3-28","lang":"hi-Latn","input":"INR 900.25 kal tak de denge","intent":["promise"],"action":"confirm_date","amount_paise":90025,"ambiguous_date":true}
+{"id":"s30","buyer":"step3-29","lang":"hi","input":"कॉल मत करो। ₹500 भेज दिए","intent":["opt_out","paid_claim"],"action":"suppress","amount_paise":50000}
+{"id":"s31","buyer":"step3-30","lang":"en","input":"Transferred INR 700.00 but the goods are damaged","intent":["paid_claim","dispute"],"action":"hold_and_verify","amount_paise":70000}
+{"id":"s32","buyer":"step3-31","lang":"en","input":"Please send invoice. We have not paid.","intent":["missing_document","unpaid"],"action":"hold"}
+{"id":"s33","buyer":"step3-32","lang":"hi-Latn","input":"Bill chahiye please","intent":["missing_document"],"action":"hold"}
+{"id":"s34","buyer":"step3-33","lang":"en","input":"We will pay about ₹600 on 18 December 2026.","intent":["promise"],"action":"confirm_promise","ambiguous_amount":true,"date":"2026-12-18"}
+{"id":"s35","buyer":"step3-34","lang":"hi","input":"सामान खराब है। भुगतान नहीं किया।","intent":["dispute","unpaid"],"action":"hold"}
+{"id":"s36","buyer":"step3-35","lang":"en","input":"I will pay ₹5 on 2027-03-03, not ₹30.","intent":["promise"],"action":"confirm_promise","ambiguous_amount":true,"date":"2027-03-03"}

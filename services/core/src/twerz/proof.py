@@ -1,10 +1,15 @@
-"""Private upload quarantine. Only static, 8-bit PNG scans are accepted."""
+"""Private upload quarantine. Static PNG and scanned PDF, raster previews only."""
 
+import os
 import socket
 import struct
+import subprocess
+import sys
 import tempfile
 import zlib
 from collections.abc import Callable
+from pathlib import Path
+from threading import BoundedSemaphore
 
 from fastapi import HTTPException, Request
 
@@ -91,8 +96,12 @@ async def quarantine(request: Request) -> bytes:
             file.write(chunk)
         file.seek(0)
         data = file.read()
+    if request.headers.get("content-type") == "application/pdf" and data.startswith(
+        b"%PDF-"
+    ):
+        return data
     if request.headers.get("content-type") != "image/png" or not valid_png(data):
-        raise HTTPException(415, "Use a static 8-bit PNG scan without embedded content")
+        raise HTTPException(415, "Use a static 8-bit PNG or scanned PDF")
     return data
 
 
@@ -103,3 +112,44 @@ def check(data: bytes, scan: Scanner) -> None:
         raise HTTPException(503, "Scanner unavailable. Proof blocked.") from None
     if clean is not True:
         raise HTTPException(422, "Scan rejected this file")
+
+
+workers = BoundedSemaphore(2)
+
+
+def page(data: bytes, number: int = 1) -> tuple[bytes, int]:
+    if not data.startswith(b"%PDF-"):
+        if number != 1:
+            raise HTTPException(404, "No such page")
+        return data, 1
+    if not workers.acquire(False):
+        raise HTTPException(429, "Preview busy. Retry shortly.")
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(Path(__file__).with_name("pdf_page.py")),
+                str(number),
+            ],
+            env={
+                k: os.environ[k]
+                for k in ("SystemRoot", "WINDIR", "SYSTEMROOT", "TEMP", "TMP")
+                if k in os.environ
+            },
+            input=data,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=10,
+        ).stdout
+        if not result or not 1 <= number <= result[0] <= 6 or not valid_png(result[1:]):
+            raise ValueError
+        return result[1:], result[0]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise HTTPException(
+            422,
+            "Cannot safely render this page. Use a plain PDF of up to six pages or a PNG.",
+        ) from None
+    finally:
+        workers.release()

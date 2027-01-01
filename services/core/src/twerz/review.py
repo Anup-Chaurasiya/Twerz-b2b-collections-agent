@@ -2,9 +2,10 @@
 
 import re
 import subprocess
+from datetime import timedelta
 from pathlib import Path
 from threading import BoundedSemaphore
-from typing import TypedDict
+from typing import Literal, TypedDict
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
@@ -17,12 +18,15 @@ from twerz import book_store as store
 from twerz import objects
 from twerz.collections import Journal
 from twerz.intelligence import (
-    Fake,
+    DATE,
     Language,
+    LocalRules,
     Ports,
     Reply,
     Scan,
     Strict,
+    ambiguous_link,
+    document_values,
     exact,
     grounded,
     render,
@@ -48,7 +52,9 @@ def recognize(data: bytes) -> Scan:
         source = result.stdout.decode().strip()
         if not source:
             raise ValueError
-        return Scan(source=source, document=Fake().extract_document(source))
+        source = source.replace("\f", "\n")
+        document, warnings = document_values(source)
+        return Scan(source=source, document=document, warnings=warnings)
     except (OSError, subprocess.SubprocessError, ValueError):
         raise HTTPException(503, "OCR unavailable. Review manually") from None
     finally:
@@ -80,7 +86,7 @@ def assess_risk(source: str) -> RiskCheck:
             r"disput|defect|damaged|wrong (?:bill|price)|damaged goods|खराब|गलत"
         ),
         denied_payment=matches(
-            r"n['’]t (?:yet )?paid|not (?:yet )?paid|payment nahi kiya|भुगतान नहीं"
+            r"n['’]t (?:yet )?paid|not (?:yet )?paid|(?:payment|paid)\s+nahin?\s+kiya|भुगतान नहीं"
         ),
     )
 
@@ -147,7 +153,31 @@ def propose(source: str, provider: Ports | None, split: bool = False) -> Reply |
         return None
 
 
+class Wording(Strict):
+    mode: Literal["local", "simulation", "gemini", "manual"]
+    greeting: str
+    body: str
+
+
+def next_check(reply: Reply | None) -> str:
+    """Internal review hints only. The pending event continues to hold the buyer."""
+    if not reply:
+        return "review"
+    intents = {f.intent for f in reply.findings}
+    if "opt_out" in intents:
+        return "suppress"
+    if "dispute" in intents or "missing_document" in intents:
+        return "hold_and_verify" if "paid_claim" in intents else "hold"
+    if "paid_claim" in intents:
+        return "verify_bank"
+    if intents == {"promise"} and "intent" not in reply.confirm:
+        return "confirm_date" if "date" in reply.confirm else "confirm_promise"
+    return "review"
+
+
 class Proposal(Strict):
+    check: str
+    mode: Literal["local", "simulation", "gemini", "manual"] = "local"
     reply: Reply | None
     amount: str | None
     day: str | None
@@ -183,6 +213,8 @@ def evidence(c: Connection, bid: UUID, invoice: UUID, key: UUID) -> str:
 
 
 def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
+    from twerz import assistant
+
     @app.post("/api/v1/review/{invoice}/{key}")
     def review(request: Request, invoice: UUID, key: UUID, version: int) -> Proposal:
         with engine.begin() as c:
@@ -192,34 +224,85 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
             source = evidence(c, bid, invoice, key)
             if version != store.revision(c, bid):
                 raise HTTPException(409, "Refresh first")
-        r = propose(source, Fake())
-        with engine.begin() as c:
+            entry = Journal.load(c, bid, for_posting=invoice).pending[key]
+
+        def current(c: Connection) -> UUID:
             if (
                 store.scope(c, request) != bid
                 or c.scalar(text("select books_actor()")) != actor
                 or version != store.revision(c, bid)
+                or evidence(c, bid, invoice, key) != source
             ):
                 raise HTTPException(409, "Refresh first")
+            objects.require(bid, "REVIEW")
+            return bid
+
+        # Resolve risks locally before inference. A model never removes a hold.
+        local = propose(source, LocalRules())
+        allowed = assistant.safe(source) and timedelta(
+            0
+        ) <= clock() - entry.at < timedelta(hours=48)
+        r, mode = assistant.assist(
+            request,
+            invoice,
+            "reply",
+            str((key, version)),
+            current,
+            lambda model: propose(source, model, True),
+            eligible=allowed,
+        )
+        if not r:
+            r = local
+        with engine.begin() as c:
+            current(c)
+            if mode in ("simulation", "gemini") and not timedelta(
+                0
+            ) <= clock() - entry.at < timedelta(hours=48):
+                raise HTTPException(409, "Refresh first")
         a, d = exact(r) if r else (None, None)
-        return Proposal(reply=r, amount=str(a) if a else None, day=d)
+        if (
+            r
+            and r.when
+            and r.when.quote.lower() in ("today", "tomorrow", "yesterday")
+            and len(r.findings) == 1
+            and not ambiguous_link(source)
+            and len(re.findall(DATE, source, re.IGNORECASE)) == 1
+            and not re.search(r"\bor\b|या|\d+/\d+", source, re.IGNORECASE)
+        ):
+            offset = {"today": 0, "tomorrow": 1, "yesterday": -1}[r.when.quote.lower()]
+            if (r.findings[0].intent, offset) in (
+                ("promise", 1),
+                ("promise", 0),
+                ("paid_claim", 0),
+                ("paid_claim", -1),
+            ):
+                d = (business_day(entry.at) + timedelta(days=offset)).isoformat()
+        return Proposal(
+            check=next_check(r), mode=mode, reply=r, amount=str(a) if a else None, day=d
+        )
 
     @app.post("/api/v1/draft/{invoice}")
-    def draft(request: Request, invoice: UUID, language: Language, version: int) -> str:
+    def draft(
+        request: Request, invoice: UUID, language: Language, version: int
+    ) -> Wording:
         from twerz import issues
         from twerz.today import BILLS, fresh
 
-        with engine.begin() as c:
+        day = business_day(clock())
+
+        def facts_now(c: Connection) -> tuple[UUID, object, int]:
             bid = store.scope(c, request)
             objects.require(bid, "REVIEW")
             j = Journal.load(c, bid)
             if invoice not in j.rows:
                 raise HTTPException(404, "Invoice unavailable")
-            day = business_day(clock())
+            if business_day(clock()) != day:
+                raise HTTPException(409, "Refresh first")
             facts = c.execute(
                 text(
                     f"select as_of, conflict from ({BILLS}) latest where invoice=:invoice"
                 ),
-                {"bid": bid, "invoice": invoice},
+                {"bid": bid, "invoice": invoice, "day": day},
             ).first()
             if (
                 version != store.revision(c, bid)
@@ -231,4 +314,27 @@ def routes(app: FastAPI, engine: Engine, clock: Clock) -> None:
                 or int(j.balance(invoice)) <= 0
             ):
                 raise HTTPException(409, "Check holds and current facts")
-            return render(Fake().draft_message(language), int(j.balance(invoice)), day)
+            return bid, c.scalar(text("select books_actor()")), int(j.balance(invoice))
+
+        with engine.begin() as c:
+            initial = facts_now(c)
+
+        def check(c: Connection) -> UUID:
+            if facts_now(c) != initial:
+                raise HTTPException(409, "Review again")
+            return initial[0]
+
+        proposal, mode = assistant.assist(
+            request,
+            invoice,
+            "draft",
+            str((version, language)),
+            check,
+            lambda model: model.draft_message(language),
+        )
+        with engine.begin() as c:
+            check(c)
+        copy = proposal or LocalRules().draft_message(language)
+        return Wording(
+            mode=mode, greeting=copy.greeting, body=render(copy, initial[2], day)
+        )

@@ -6,6 +6,7 @@ import { checked, date, rupees } from './amounts'
 type S = components['schemas']
 type Input = S['ReviewCommand']
 type Props = { info: S['Detail'], role: string, csrf: string, reload: () => Promise<unknown> }
+const scanFields = ['buyer', 'invoice', 'date', 'amount', 'challan', 'received_by']
 const reasons = ['Missing signed challan', 'Missing invoice', 'GRN pending', 'PO mismatch', 'Quality dispute', 'Unknown']
 const decisions: Record<string, string> = {
   'GRN pending': 'Receipt confirmed', 'PO mismatch': 'PO resolution accepted',
@@ -20,20 +21,21 @@ export function Issues({ info, role, csrf, reload }: Props) {
   const [error, setError] = useState('')
   const [reading, setReading] = useState('')
   const [busy, setBusy] = useState(false)
-  const [image, setImage] = useState<{ id: string, url: string, scan?: S['Scan'], scanId?: string, history?: S['ScanReview'][] }>()
+  const [image, setImage] = useState<{ id: string, url: string, page: number, pages: number, expires: number, scan?: S['Scan'], scanId?: string, history?: S['ScanReview'][] }>()
   const section = useRef<HTMLElement>(null)
   const preview = useRef<HTMLDivElement>(null)
   const url = image?.url
   const [retry, setRetry] = useState<{ payload: string, id: string, file?: File }>()
+  const expires = image?.expires
   useEffect(() => {
-    if (!url) return
+    if (!url || !expires) return
     preview.current?.focus()
     const timer = setTimeout(() => {
       setImage(undefined)
       setError('Private preview expired. Open the proof again to continue.')
-    }, 120000)
+    }, Math.max(0, expires - Date.now()))
     return () => { clearTimeout(timer); URL.revokeObjectURL(url) }
-  }, [url])
+  }, [url, expires])
 
   async function post(path: string, body: string, file?: File) {
     if (!navigator.onLine) throw Error('Offline. Reconnect and retry.')
@@ -66,15 +68,23 @@ export function Issues({ info, role, csrf, reload }: Props) {
     finally { setBusy(false); setReading('') }
   }
 
-  function view(id: string, download = false) {
+  function view(id: string, download = false, page = 1) {
     setReading(download ? 'Preparing private download…' : 'Checking access…')
     void run(async () => {
       const ticket = await (await post('/ticket/' + id, '{}')).json()
-      const blob = await (await post('/read', JSON.stringify(ticket))).blob()
+      const result = await post(page === 1 ? '/read' : '/read?page=' + page, JSON.stringify(ticket))
+      const pages = Number(result.headers.get('X-Proof-Pages') || 1)
+      const blob = await result.blob()
       if (!section.current) return
-      if (blob.type !== 'image/png') throw Error('Unreadable proof. Request a clear PNG.')
+      if (blob.type !== 'image/png') throw Error('Unreadable proof. Request a clearer scan.')
       const url = URL.createObjectURL(blob)
-      if (!download) return setImage({ id, url })
+      if (!download) {
+        if (image?.id === id && Date.now() >= image.expires) {
+          URL.revokeObjectURL(url)
+          throw Error('Private preview expired. Reopen the proof.')
+        }
+        return setImage({ ...(image?.id === id ? image : { expires: Date.now() + 120000 }), id, url, page, pages })
+      }
       const link = document.createElement('a')
       link.href = url
       link.download = 'private-proof.png'
@@ -92,7 +102,7 @@ export function Issues({ info, role, csrf, reload }: Props) {
       data.delete('file')
       const corrections: Record<string, string> = {}
       if (document && image?.id === document && image.scanId) {
-        for (const field of ['buyer', 'invoice', 'date', 'amount']) {
+        for (const field of scanFields) {
           const value = String(data.get('correct-' + field) ?? '').trim()
           if (value) corrections[field] = value
           data.delete('correct-' + field)
@@ -104,7 +114,7 @@ export function Issues({ info, role, csrf, reload }: Props) {
       const id = retry?.payload === payload && retry.file === file ? retry.id : crypto.randomUUID()
       setRetry({ payload, id, file })
       void run(async () => {
-        if (file && (file.type !== 'image/png' || file.size > 2097152)) throw Error('Select a PNG up to 2 MiB.')
+        if (file && (!['image/png', 'application/pdf'].includes(file.type) || file.size > 2097152)) throw Error('Select a PNG or PDF up to 2 MiB.')
         if (file) setReading('Scanning proof before attachment…')
         await post(file ? '/proof' : '', JSON.stringify({ ...fields, request_id: id }), file)
         await reload()
@@ -160,8 +170,13 @@ export function Issues({ info, role, csrf, reload }: Props) {
             {image?.id === event.request_id && <div className="private-proof" ref={preview} tabIndex={-1}>
               <small>Private preview · closes after two minutes</small>
               <button type="button" className="secondary" onClick={() => setImage(undefined)}>Close proof</button>
-              <button type="button" className="secondary" onClick={() => view(event.request_id, true)}>Download private PNG</button>
-              <img onError={() => { setImage(undefined); setError('Unreadable proof. Request a clear PNG.') }} src={image.url} alt="Private document preview" />
+              <button type="button" className="secondary" onClick={() => view(event.request_id, true, image.page)}>Download private PNG</button>
+              {image.pages > 1 && <div>
+                <p aria-live="polite">Page {image.page} of {image.pages}</p>
+                <button type="button" disabled={image.page === 1} onClick={() => view(image.id, false, image.page - 1)}>Previous page</button>
+                <button type="button" disabled={image.page === image.pages} onClick={() => view(image.id, false, image.page + 1)}>Next page</button>
+              </div>}
+              <img onError={() => { setImage(undefined); setError('Unreadable proof. Request a clearer scan.') }} src={image.url} alt="Private document preview" />
               <div><button type="button" onClick={() => void run(async () => {
                 const ticket = await (await post('/ticket/' + image.id, '{}')).json()
                 setReading('Reading text locally…')
@@ -181,9 +196,10 @@ export function Issues({ info, role, csrf, reload }: Props) {
                 <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{h.original.source}</pre>
               </details>)}
               {image.scan && !image.scan.document.fields.length && <p>No fields detected. Check the image manually or attach a clearer copy.</p>}
-              {image.scan && <><p>Check each field against page 1. Enter corrections before preparing the preview.</p>
-                {image.scan.document.fields.map(f => <p key={f.field}>{f.field} · <mark>{f.source.quote}</mark></p>)}
-                <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{image.scan.source}</pre></>}
+              {image.scan && <><p>{image.scan.mode === 'simulation' ? 'Simulated assistant' : 'Local OCR'} · Verify every field and any signature against the original.
+                </p>{image.scan.warnings?.map(w => <p key={w} className="notice">{w}</p>)}<p>Enter corrections before preparing the preview.</p>
+                {image.scan.document.fields.map(f => <p key={f.field}>{f.field} · page {f.source.page}, offset {f.source.start} · <mark>{f.source.quote}</mark></p>)}
+                <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{image.scan.source.split('\f')[image.page - 1]}</pre></>}
               </div>
             </div>}
           </div>)}
@@ -194,7 +210,7 @@ export function Issues({ info, role, csrf, reload }: Props) {
             {last.action === 'attach' && <form onSubmit={submit('preview', id, last.request_id)}>
               {image?.id === last.request_id && image.scan && <fieldset key={image.scanId}>
                 <legend>Scan corrections · leave unchanged fields blank</legend>
-                {['buyer', 'invoice', 'date', 'amount'].map(field => <label key={field}>Corrected {field}<input name={'correct-' + field} maxLength={400}/></label>)}
+                {scanFields.map(field => <label key={field}>Corrected {field}<input name={'correct-' + field} maxLength={400}/></label>)}
               </fieldset>}
               {image?.id !== last.request_id && <button type="button" onClick={() => view(last.request_id)}>Open latest proof</button>}
               <p>Check the document number, buyer, invoice{challan && ' and signature'}. This preview stays private.</p>
@@ -238,7 +254,7 @@ export function Issues({ info, role, csrf, reload }: Props) {
                 <label>Buyer reference on proof<input name="buyer" required /></label>
                 <label>Invoice number on proof<input name="bill" required /></label>
                 <label>Document type and number<input name="note" required /></label>
-                <label>Static PNG · up to 2 MiB<input type="file" accept="image/png" name="file" required /></label>
+                <label>Static PNG or PDF · up to 6 pages and 2 MiB<input type="file" accept="image/png,application/pdf" name="file" required /></label>
                 <button>Scan and attach</button>
               </form>
             </details>}

@@ -32,6 +32,10 @@ class Confirmation(BaseModel):
     version: int = Field(ge=1)
 
 
+class ImportConfirmation(Confirmation):
+    link_csv: bool = False
+
+
 class Decision(BaseModel):
     request_id: UUID
     batch: UUID
@@ -187,10 +191,11 @@ def routes(
             return p
 
     @app.post("/api/v1/imports/{batch}/commit")
-    def commit(request: Request, batch: UUID, body: Confirmation) -> Preview:
+    def commit(request: Request, batch: UUID, body: ImportConfirmation) -> Preview:
         with engine.begin() as c:
             bid = store.scope(c, request)
-            fp = digest(f"commit/{batch}/{body.model_dump_json()}")
+            # Keep existing CSV replay fingerprints stable across the upgrade.
+            fp = digest(f"commit/{batch}/{body.model_dump_json(exclude_defaults=True)}")
             if store.replay(c, bid, body.request_id, fp):
                 return store.load(c, bid, batch, True)
             layout_id = c.scalar(
@@ -203,6 +208,7 @@ def routes(
             now = clock()
             if layout_id == "daily-xml-v1" and (
                 not request.app.state.daily_xml
+                or (p.csv_matches and not body.link_csv)
                 or business_day(now) != p.as_of
                 or not c.scalar(
                     text("select daily_review(:b,:id)"), {"b": bid, "id": batch}

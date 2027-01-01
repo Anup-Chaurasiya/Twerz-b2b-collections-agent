@@ -1,0 +1,89 @@
+name: Production candidate
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Production host architecture
+        type: choice
+        required: true
+        default: amd64
+        options: [amd64, arm64]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: twerz-production
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 35
+    outputs:
+      image: ${{ steps.image.outputs.digest }}
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Require successful checks for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)
+          test "$count" -gt 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26.13.0'
+      - name: Build Pages bundle
+        run: |
+          node --test infra/production/pages.test.mjs
+          npm ci --prefix apps/web
+          npm --prefix apps/web run build
+          cp infra/production/pages.mjs apps/web/dist/_worker.js
+          cp infra/production/_headers infra/production/_routes.json apps/web/dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-${{ github.sha }}
+          path: apps/web/dist/
+          retention-days: 3
+      - name: Build and verify native image
+        env:
+          ARCH: ${{ inputs.architecture }}
+        run: |
+          docker build --platform "linux/$ARCH" -t twerz:release services/core
+          test "$(docker image inspect --format '{{.Architecture}}' twerz:release)" = "$ARCH"
+          docker run --rm --network none twerz:release python -c 'import twerz.api,twerz.worker,pypdfium2,psycopg'
+      - id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}/core"
+          tag="$repo:$GITHUB_SHA-${{ inputs.architecture }}"
+          docker tag twerz:release "$tag"
+          docker push "$tag"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "CORE_IMAGE=$digest" >> "$GITHUB_STEP_SUMMARY"
+  promote:
+    needs: package
+    if: vars.PRODUCTION_RECEIVER == 'enabled'
+    environment: production
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Request release through restricted host receiver
+        env:
+          DIGEST: ${{ needs.package.outputs.image }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
+        run: |
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/release_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/release_hosts"
+          ssh -i "$RUNNER_TEMP/release_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/release_hosts" "$DEPLOY_TARGET" "release $GITHUB_SHA $DIGEST"

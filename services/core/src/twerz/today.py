@@ -167,7 +167,7 @@ def token(buyer: UUID, day: date, revision: int, seq: int | None) -> str:
 BILLS = """
  select distinct on (r.invoice) r.invoice,a.at as checked,
  ((r.status in ('difference','missing') and d.action is null)
-   or r.invoice in (select tally_holds(:bid))) as conflict,
+   or r.invoice in (select tally_holds(:bid,:day))) as conflict,
  max(b.as_of) filter (where r.status in ('new','unchanged') or d.action='correct')
  over (partition by r.invoice) as as_of
  from source_rows r join import_batches b on (b.bid,b.id)=(r.bid,r.batch)
@@ -179,7 +179,7 @@ BILLS = """
 
 POSITIONS = """
 select invoice::text,buyer::text,name,company,bill,due,checked,as_of,
- (conflict or invoice in (select tally_holds(:bid))) as conflict,
+ (conflict or invoice in (select tally_holds(:bid,:day))) as conflict,
  (principal-paid)::text,promise_due,greatest(promised-paid,0)::text,valid
 from today_positions where bid=:bid order by invoice
 """
@@ -208,7 +208,7 @@ def projected(c: Connection, bid: UUID, day: date) -> bytes | None:
         return None
     rev, language, expected, members = meta
     middle = monotonic()
-    rows = c.execute(text(POSITIONS), params)
+    rows = c.execute(text(POSITIONS), {**params, "day": day})
     if rows.rowcount != expected:
         return None
     loaded = monotonic()
@@ -359,7 +359,7 @@ def ranked_buyers(
         if r["resume_on"] and r["resume_on"] > day:
             snoozed.add(r["buyer"])
     return rank(
-        [row._mapping for row in store.bulk_rows(c, BILLS, bid)],
+        [row._mapping for row in store.bulk_rows(c, BILLS, bid, day)],
         day,
         journal,
         cases,

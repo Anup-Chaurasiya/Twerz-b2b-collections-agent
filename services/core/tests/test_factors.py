@@ -16,7 +16,124 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from twerz.api import create_app
+from twerz.factor_recovery import approve
 from twerz.identity import digest
+
+
+def test_expired_pending_cookie(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    managed(monkeypatch)
+    client = TestClient(create_app(), base_url="https://testserver")
+    result = client.post(
+        "/api/v1/security",
+        headers={"origin": "https://testserver", "x-csrf-token": "stale"},
+        json={"action": "confirm", "code": "000000"},
+    )
+    assert result.status_code == 401
+
+
+def test_reviewed_recovery(
+    empty_worker_db: None, admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Recovery history intentionally prevents downgrades in this database.
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy.exc import DBAPIError
+
+    state = managed(monkeypatch)
+    client = TestClient(
+        create_app(),
+        base_url="https://testserver",
+        follow_redirects=False,
+        headers={"origin": "https://testserver"},
+    )
+    path = "/api/v1/security"
+
+    def primary() -> dict[str, Any]:
+        url = client.get("/api/v1/login").headers["location"]
+        query = parse_qs(urlsplit(url).query)
+        state["nonce"] = query["nonce"][0]
+        assert (
+            client.get(
+                "/api/v1/auth/google/callback?code=synthetic&state=" + query["state"][0]
+            ).status_code
+            == 303
+        )
+        profile: dict[str, Any] = client.get("/api/v1/session").json()
+        client.headers["x-csrf-token"] = profile["csrf"]
+        return profile
+
+    def enroll() -> None:
+        seed = client.post(path, json={"action": "totp"}).json()["secret"]
+        assert seed
+        if time() % 30 > 27:
+            sleep(3)
+        proof = {"action": "confirm", "code": pyotp.TOTP(seed).now()}
+        assert client.post(path, json=proof).status_code == 200
+        assert client.post(path, json=proof).status_code != 200
+
+    assert primary()["factor"] == "setup"
+    enroll()
+    old = TestClient(client.app, base_url="https://testserver")
+    old.cookies.update(client.cookies)
+    with admin.begin() as c:
+        uid = c.scalar(
+            text("select id from users where subject=:p"), {"p": state["sub"]}
+        )
+    profile = primary()
+    assert profile["factor"] == "totp" and profile.get("recovery_reference")
+    assert not client.post(path, json={"action": "totp"}).json()["secret"]
+    ref = profile["recovery_reference"]
+    with admin.begin() as c:
+        assert not approve(c, uuid4(), ref, uuid4())
+        assert not approve(c, uid, "0" * 24, uuid4())
+        assert not c.scalar(
+            text(
+                "select has_function_privilege('twerz_identity','approve_recovery(uuid,text,uuid)','execute')"
+            )
+        )
+        assert approve(c, uid, ref, uuid4())
+        assert not approve(c, uid, ref, uuid4())
+    assert old.get("/api/v1/session").status_code == 401
+    assert client.post(path, json={"action": "cancel"}).is_success
+    expired = primary()
+    assert expired["factor"] == "totp"
+    with admin.begin() as c:
+        c.execute(
+            text("update login_factors set expires=now() where principal=:p"),
+            {"p": state["sub"]},
+        )
+        assert not approve(c, uid, expired["recovery_reference"], uuid4())
+    profile = primary()
+    with admin.begin() as c:
+        assert not approve(c, uid, ref, uuid4())
+        assert approve(c, uid, profile["recovery_reference"], uuid4())
+    profile = client.get("/api/v1/session").json()
+    assert profile["factor"] == "setup" and not profile["strong"]
+    assert client.get("/api/v1/today").status_code == 401
+    enroll()
+    assert client.get("/api/v1/session").json()["strong"]
+    with admin.begin() as c:
+        assert (
+            c.scalar(
+                text(
+                    "select count(*) from recovery_events join recovery_outbox using(id) where uid=:u"
+                ),
+                {"u": uid},
+            )
+            == 3
+        )
+        assert (
+            c.scalar(text("select count(*) from sessions where uid=:u"), {"u": uid})
+            == 1
+        )
+    ref = primary()["recovery_reference"]
+    with admin.begin() as c:
+        c.execute(text("insert into platform_admins values(:u)"), {"u": uid})
+        assert not approve(c, uid, ref, uuid4())
+        c.execute(text("delete from platform_admins where uid=:u"), {"u": uid})
+        assert not approve(c, uid, ref, uuid4())
+    with pytest.raises(DBAPIError, match="Preserve recovery history"):
+        command.downgrade(Config("alembic.ini"), "0027")
 
 
 def managed(monkeypatch: pytest.MonkeyPatch, legacy: bool = False) -> dict[str, str]:

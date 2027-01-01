@@ -8,18 +8,20 @@ from uuid import uuid4
 
 import pytest
 import test_access
+from conftest import disposable_db
 from sqlalchemy import Engine, text
 from test_access import client, first, join
-from test_imports import commit, teammate, upload
+from test_imports import CSV, commit, teammate, upload
 from test_issues import png
 
+# Populated case history intentionally prevents unrelated downgrade drills.
+isolated_db = pytest.fixture(scope="module")(disposable_db)
 URL = "/api/v1/today/decisions"
 
 
 def test_decisions(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    from case_fixture import fixture_app, install
+    from case_fixture import fixture_app
 
-    install(admin)
     monkeypatch.setattr(
         test_access,
         "create_app",
@@ -118,14 +120,19 @@ def test_decisions(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
             ),
             {"b": bid},
         )
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy.exc import DBAPIError
+
+    with pytest.raises(DBAPIError, match="Preserve case reviews"):
+        command.downgrade(Config("alembic.ini"), "0028")
     assert operator.get(URL).status_code in (401, 403)
     assert operator.post(URL, json=outcome).status_code in (401, 403)
 
 
 def test_scoped_sources(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    from case_fixture import fixture_app, install
+    from case_fixture import fixture_app
 
-    install(admin)
     monkeypatch.setattr(
         test_access,
         "create_app",
@@ -207,10 +214,9 @@ def test_scoped_sources(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_friday_shortfall_and_late_payment(
     admin: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from case_fixture import fixture_app, install
+    from case_fixture import fixture_app
 
     day = 15
-    install(admin)
     monkeypatch.setattr(
         test_access,
         "create_app",
@@ -278,4 +284,53 @@ def test_friday_shortfall_and_late_payment(
             },
         ).status_code
         == 409
+    )
+
+
+def test_payment_and_review_serialize(
+    admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from case_fixture import fixture_app
+
+    monkeypatch.setattr(
+        test_access,
+        "create_app",
+        lambda: fixture_app(lambda: datetime(2026, 12, 15, 9, tzinfo=UTC)),
+    )
+    owner = client()
+    bid = join(owner, first(admin))
+    op = teammate(owner, bid, "operator")
+    rows = commit(owner, upload(owner, CSV.replace("DEMO,B,", "DEMO,A,")))["rows"]
+    invoice = rows[0]["invoice"]
+    key = op.get(URL).json()["cases"][0]["key"]
+    assert key["invoice"] == invoice
+    decision = {
+        "key": key,
+        "decision": "accept",
+        "elapsed_ms": 100,
+        "request_id": str(uuid4()),
+    }
+    payment = {
+        "invoice": invoice,
+        "action": "receipt",
+        "account": "bank",
+        "transaction": "race",
+        "day": "2026-12-15",
+        "amount": "24000000",
+        "splits": {invoice: "24000000"},
+        "evidence": "verified synthetic receipt",
+        "request_id": str(uuid4()),
+        "version": owner.get("/api/v1/invoices/" + invoice).json()["version"],
+    }
+    with ThreadPoolExecutor(2) as pool:
+        posted = pool.submit(owner.post, "/api/v1/collections", json=payment)
+        reviewed = pool.submit(op.post, URL, json=decision)
+        assert posted.result().status_code == 200
+        assert reviewed.result().status_code in (200, 409)
+    assert (
+        op.post(URL, json={**decision, "request_id": str(uuid4())}).status_code == 409
+    )
+    assert all(s["key"]["invoice"] != invoice for s in op.get(URL).json()["cases"])
+    assert (
+        owner.get("/api/v1/invoices/" + invoice).json()["current"]["principal"] == "0"
     )

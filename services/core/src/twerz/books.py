@@ -105,6 +105,7 @@ class Preview(BaseModel):
     tracked_total: str
     source: str | None = None
     cancelled: list[UUID] | None = None
+    csv_matches: list[UUID] | None = None
 
 
 class Invalid(BaseModel):

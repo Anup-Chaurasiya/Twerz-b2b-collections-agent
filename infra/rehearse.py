@@ -12,7 +12,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-CORE = "twerz-core:phase15"
+CORE = "twerz-core:readiness-0028"
 
 
 def docker(*args: str) -> str:
@@ -62,7 +62,7 @@ def main() -> None:
             raise SystemExit("Unset conflicting shell overrides")
         config.update(
             CORE_IMAGE=CORE,
-            WEB_IMAGE="twerz-web:phase15",
+            WEB_IMAGE="twerz-web:readiness-0028",
             SCAN_IMAGE=CORE,
             TLS_DIR=path.as_posix(),
             SCAN_DIR=(path / "definitions").as_posix(),
@@ -153,7 +153,9 @@ for attempt in range(20):
         time.sleep(1)
 assert b'<html' in read('/')
 session=json.loads(read('/api/v1/session'))
-assert session['managed'] and not session['local']
+assert session['managed'] and not any(session[k] for k in (
+    'local', 'signup', 'migration_enabled', 'email_enabled', 'csrf', 'choices'
+))
 try:
     read('/api/v1/results')
 except urllib.error.HTTPError as error:

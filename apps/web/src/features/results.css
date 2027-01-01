@@ -41,3 +41,12 @@
   .report-page .results small { font-size: 13px; }
 }
 .report-page .report-totals a::before { content: "↗"; float: right; color: #b8dcd0; }
+#contributors input[type=search] { display:block; width:100%; max-width:100%; min-height:44px; padding:10px; font:inherit; border:1px solid var(--line); border-radius:8px; }
+#contributors :is(summary span, label, select) { min-width:0; overflow-wrap:anywhere; max-width:100%; }
+#contributors [role=status] { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+@container (max-width: 420px) {
+  .report-page #contributors summary { flex-wrap: wrap; }
+  #contributors summary > span:first-of-type { flex:1; }
+  #contributors .report-value { width:100%; text-align:left; padding-left:18px; }
+  .report-page .results .report-totals { grid-template-columns:minmax(0,1fr); }
+}

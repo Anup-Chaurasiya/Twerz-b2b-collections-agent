@@ -1,4 +1,4 @@
-import { ArrowUpRight, Building2, ChartNoAxesCombined, ChevronDown, CircleUserRound, Ellipsis, FileUp, Users, Files, Landmark, LayoutDashboard, Search, X } from 'lucide-react'
+import { RefreshCw, ArrowUpRight, Building2, ChartNoAxesCombined, ChevronDown, CircleUserRound, Ellipsis, FileUp, Users, Files, Landmark, LayoutDashboard, Search, X } from 'lucide-react'
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { Link, useLocation, useNavigationType } from 'react-router'
 import type { components } from '../schema'
@@ -7,7 +7,7 @@ import logo from '../twerz.png'
 
 const paths = {
   Today: LayoutDashboard, Buyers: Users, Invoices: Files, Imports: FileUp, Bank: Landmark, Results: ChartNoAxesCombined,
-  Account: CircleUserRound, More: Ellipsis,
+  TallyPrime: RefreshCw, Account: CircleUserRound, More: Ellipsis,
 }
 
 export function Icon({ name }: { name: keyof typeof paths }) {
@@ -51,6 +51,7 @@ export function Frame({ business, children }: { business: Business, children: Re
   const content = useRef<HTMLDivElement>(null)
   const origins = useRef(new Map<string, Origin>())
   const reports = business.role === 'owner' && business.results_enabled
+  const daily = business.daily_xml && business.role === 'owner' && !['expired','pending'].includes(business.access_status)
   const active = pathname.startsWith('/imports') ? '/invoices' : '/' + pathname.split('/')[1]
 
   const pages = [
@@ -60,6 +61,9 @@ export function Frame({ business, children }: { business: Business, children: Re
     ['Imports', '/imports', 'Invoices and import history'],
     ...(business.role !== 'viewer' ? [['Bank', '/bank', 'Reconcile payments']] : []),
     ...(reports ? [['Results', '/results', 'Reports and exports']] : []),
+    ...(daily ? [['TallyPrime', '/imports#daily-sync', 'Daily sync']] : []),
+    ...(business.role === 'owner' && business.access_status !== 'existing'
+      ? [['Renewal and support', '/account#requests', 'Subscription, refunds and cancellation']] : []),
     ['Account', '/account', 'Team and business settings'],
   ].filter(([name, , info]) => (name + ' ' + info).toLowerCase().includes(term.trim().toLowerCase()))
 
@@ -79,6 +83,13 @@ export function Frame({ business, children }: { business: Business, children: Re
     if (dialog.current?.open) dialog.current.close()
     if (finder.current?.open) finder.current.close()
     const root = content.current!
+    const sync = hash === '#daily-sync' && root.querySelector<HTMLDetailsElement>('#daily-sync')
+    if (sync) {
+      sync.open = true
+      sync.querySelector('summary')?.focus({ preventScroll: true })
+      sync.scrollIntoView({ block: 'start' })
+      return
+    }
     const requests = hash === '#requests' && root.querySelector<HTMLElement>('#requests')
     if (requests) {
       requests.focus({ preventScroll: true })
@@ -120,6 +131,7 @@ export function Frame({ business, children }: { business: Business, children: Re
       onClick={() => { if (dialog.current?.open) dialog.current.close() }}><Icon name={name} />{name}</Link>
   }
   const extras = <>
+    {daily && link('TallyPrime', '/imports#daily-sync')}
     {reports && link('Results', '/results')}
     {link('Account', '/account')}
   </>

@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from twerz.case_snapshot import CaseKey, Citation, Source, suggest
+from twerz.case_snapshot import CaseKey, CaseSource, Citation, suggest
 from twerz.collections import Unmatched
 from twerz.today import BillView, BuyerView, Queue, decide, token
 
@@ -55,10 +55,10 @@ def test_claim_and_exact_evidence_scope() -> None:
     bill.claim = True
     buyer.task = decide(bill, DAY)
     key = CaseKey(q.business, buyer.id, bill.id, buyer.version)
-    screenshot = Source("document", uuid4(), 2)
+    screenshot = CaseSource("document", uuid4(), 2)
     ref = Citation(screenshot, page=1)
     allowed = {key: {screenshot}}
-    refs = {key: [ref, Citation(Source("document", screenshot.id, 1), page=1)]}
+    refs = {key: [ref, Citation(CaseSource("document", screenshot.id, 1), page=1)]}
     (case,) = suggest(q, allowed, refs)
     assert case.action == "verify_transfer"
     assert case.trusted.outstanding_paise == "24000000"
@@ -147,7 +147,7 @@ def test_stale_and_limited_queue() -> None:
 
 def test_invalid_span() -> None:
     with pytest.raises(ValueError):
-        Citation(Source("reply", uuid4(), 1), span=(5, 3))
+        Citation(CaseSource("reply", uuid4(), 1), span=(5, 3))
 
 
 def test_hold_and_conflict_cannot_be_overridden_by_reply() -> None:
@@ -156,7 +156,7 @@ def test_hold_and_conflict_cannot_be_overridden_by_reply() -> None:
     buyer.assignee = uuid4()
     bill = buyer.bills[0]
     key = CaseKey(q.business, buyer.id, bill.id, buyer.version)
-    reply = Source("reply", uuid4(), 1)
+    reply = CaseSource("reply", uuid4(), 1)
     ref = Citation(reply, span=(0, 4))
     buyer.task = decide(bill, DAY, hold=True)
     (case,) = suggest(q, {key: {reply}}, {key: [ref]})

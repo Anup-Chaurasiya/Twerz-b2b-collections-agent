@@ -1,6 +1,7 @@
-"""Internal feedback only. Mounted exclusively by the disposable case fixture."""
+"""Internal feedback only. No financial posting or contact authority."""
 
-from datetime import date, datetime
+from dataclasses import replace
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -8,9 +9,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Connection, text
 
+from twerz import assistant, mail, today
 from twerz import book_store as store
-from twerz import today
-from twerz.case_snapshot import Action, CaseKey, Citation, Snapshot, Source, suggest
+from twerz.case_snapshot import Action, CaseKey, CaseSource, Citation, Snapshot, suggest
 from twerz.collections import Journal
 from twerz.identity import digest
 from twerz.money import business_day
@@ -23,13 +24,14 @@ class Command(BaseModel, extra="forbid"):
     key: CaseKey
 
 
-class Decision(Command):
+class CaseDecision(Command):
     decision: Literal["accept", "correct", "dismiss"]
     correction: Action | None = None
+    explanation_id: UUID | None = None
     elapsed_ms: int = Field(strict=True, ge=0, le=86400000)
 
     @model_validator(mode="after")
-    def corrected(self) -> "Decision":
+    def corrected(self) -> "CaseDecision":
         if (self.decision == "correct") != (self.correction is not None):
             raise ValueError("Choose a replacement only for corrections")
         return self
@@ -40,7 +42,7 @@ class Resolution(Command):
     outcome: Literal["resolved", "unresolved", "superseded"]
 
 
-class Record(Decision):
+class Record(CaseDecision):
     suggested: Action
     at: datetime
     outcome: Literal["resolved", "unresolved", "superseded"] | None
@@ -50,9 +52,11 @@ class Board(BaseModel):
     business: UUID
     cases: tuple[Snapshot, ...]
     records: list[Record]
+    explainable: list[UUID] = Field(default_factory=list)
 
 
-def board(c: Connection, bid: UUID, day: date) -> Board:
+def board(c: Connection, bid: UUID, now: datetime, request: Request) -> Board:
+    day = business_day(now)
     revision = store.revision(c, bid)
     journal = Journal.load(c, bid)
     # Reuse the same journal for ranking and cutoff amounts. Unmatched bank
@@ -68,7 +72,7 @@ def board(c: Connection, bid: UUID, day: date) -> Board:
     )
     cutoffs: dict[CaseKey, int] = {}
     refs: dict[CaseKey, list[Citation]] = {}
-    grants: dict[CaseKey, set[Source]] = {}
+    grants: dict[CaseKey, set[CaseSource]] = {}
     for case in suggest(queue):
         key = case.key
         promise = journal.promises.get(key.invoice)
@@ -88,12 +92,12 @@ def board(c: Connection, bid: UUID, day: date) -> Board:
         """),
             {"bid": bid, "invoice": key.invoice, "buyer": key.buyer},
         ):
-            document = Source("document", row.request_id, row.seq)
+            document = CaseSource("document", row.request_id, row.seq)
             grants.setdefault(key, set()).add(document)
             refs.setdefault(key, []).append(Citation(document, page=1))
         for event in reversed(journal.pending.values()):
             if event.invoice == key.invoice and event.inbound and event.evidence:
-                reply = Source("reply", event.request_id, event.version)
+                reply = CaseSource("reply", event.request_id, event.version)
                 grants.setdefault(key, set()).add(reply)
                 refs.setdefault(key, []).append(
                     Citation(reply, span=(0, len(event.evidence)))
@@ -110,11 +114,63 @@ def board(c: Connection, bid: UUID, day: date) -> Board:
             {"bid": bid},
         )
     ]
+    owner = c.scalar(text("select current_role_for(:bid)"), {"bid": bid}) == "owner"
+    thread = (
+        mail.Thread(c, request, lambda: now, scoped=(bid, journal)) if owner else None
+    )
+    cases = []
+    for snapshot in suggest(queue, grants, refs, cutoff=cutoffs):
+        blocks = (
+            thread.review_blocks(snapshot.key.invoice)
+            if thread
+            else ("owner required",)
+        )
+        revision_id = c.scalar(
+            text("select case_contact_revision(:bid,:buyer)"),
+            {"bid": bid, "buyer": snapshot.key.buyer},
+        )
+        safety = digest(str((revision_id, blocks)))
+        key = replace(snapshot.key, safety=safety)
+        cases.append(replace(snapshot, key=key, contact_blocks=blocks))
     return Board(
         business=bid,
-        cases=suggest(queue, grants, refs, cutoff=cutoffs),
+        cases=tuple(cases),
         records=records,
+        explainable=[
+            s.key.invoice
+            for s in cases
+            if assistant.eligible(request, s)
+            and sum(
+                1
+                for event in journal.pending.values()
+                if journal.related(event.invoice, s.key.invoice)
+            )
+            == 1
+            and all(
+                0 <= (now - journal.pending[ref.source.id].at).total_seconds() < 172800
+                for ref in s.evidence
+                if ref.source.kind == "reply"
+            )
+            and not any(
+                r.key.invoice == s.key.invoice and r.key.version == s.key.version
+                for r in records
+            )
+        ],
     )
+
+
+@router.post("/explain")
+def explain(request: Request, body: Command) -> assistant.Explanation:
+    def current(c: Connection, now: datetime) -> Snapshot:
+        if store.scope(c, request) != body.key.business:
+            raise HTTPException(404, "Unavailable")
+        view = board(c, body.key.business, now, request)
+        for case in view.cases:
+            if case.key == body.key and case.key.invoice in view.explainable:
+                return case
+        raise HTTPException(409, "Refresh Today")
+
+    return assistant.run(request, body.request_id, current)
 
 
 @router.get("")
@@ -126,11 +182,11 @@ def read_cases(request: Request) -> Board:
             "operator",
         ):
             raise HTTPException(403, "Review unavailable")
-        return board(c, bid, business_day(request.app.state.case_clock()))
+        return board(c, bid, request.app.state.case_clock(), request)
 
 
 @router.post("")
-def review_case(request: Request, body: Decision | Resolution) -> UUID:
+def review_case(request: Request, body: CaseDecision | Resolution) -> UUID:
     with request.app.state.case_engine.begin() as c:
         bid = store.scope(c, request)
         key = body.key
@@ -154,13 +210,18 @@ def review_case(request: Request, body: Decision | Resolution) -> UUID:
             if previous.same:
                 return body.request_id
             raise HTTPException(409, "Request already used")
-        day = business_day(request.app.state.case_clock())
+        now = request.app.state.case_clock()
+        day = business_day(now)
         if key.version != today.version(c, bid, key.buyer, day, store.revision(c, bid)):
             raise HTTPException(409, "Refresh Today")
-        if isinstance(body, Decision):
-            case = next((s for s in board(c, bid, day).cases if s.key == key), None)
+        if isinstance(body, CaseDecision):
+            case = next(
+                (s for s in board(c, bid, now, request).cases if s.key == key), None
+            )
             if case is None:
                 raise HTTPException(409, "Refresh Today")
+            if body.explanation_id:
+                assistant.resume(c, request, case, body.explanation_id, now)
             if body.correction == case.action:
                 raise HTTPException(422, "Choose a different action")
             entry = body.model_dump_json()
